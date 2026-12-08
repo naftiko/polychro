@@ -37,7 +37,7 @@ capability:
           steps:
             - type: "call"
               name: "do-lint"
-              call: "internal.lint"
+              what: "internal.lint"
               with:
                 document: "{{document}}"
                 format: "{{format}}"
@@ -75,7 +75,7 @@ capability:
           steps:
             - type: "call"
               name: "do-validate-schema"
-              call: "internal.validate-schema"
+              what: "internal.validate-schema"
               with:
                 document: "{{document}}"
                 schema: "{{schema}}"
@@ -101,7 +101,7 @@ capability:
           steps:
             - type: "call"
               name: "do-list-rules"
-              call: "internal.list-rules"
+              what: "internal.list-rules"
           outputParameters:
             - name: "validators"
               type: "string"
@@ -123,7 +123,7 @@ capability:
           steps:
             - type: "call"
               name: "do-explain"
-              call: "internal.explain"
+              what: "internal.explain"
               with:
                 code: "{{code}}"
           outputParameters:
