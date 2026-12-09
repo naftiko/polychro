@@ -381,7 +381,7 @@ jobs:
             BODY=$(curl -s --max-time 15 -X POST http://127.0.0.1:3001/ \
               -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
               -H 'MCP-Protocol-Version: 2026-07-28' -H 'Mcp-Method: tools/list' \
-              -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}' || true)
+              -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}' || true)
           fi
           kill "$SERVE_PID" 2>/dev/null || true
           echo "----- serve.log -----"; cat "$RUNNER_TEMP/serve.log"
