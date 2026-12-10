@@ -386,7 +386,11 @@ jobs:
           kill "$SERVE_PID" 2>/dev/null || true
           echo "----- serve.log -----"; cat "$RUNNER_TEMP/serve.log"
           echo "----- tools/list -----"; echo "$BODY"
-          if grep -E "NoClassDefFoundError|ClassNotFoundException|ServiceConfigurationError" "$RUNNER_TEMP/serve.log"; then
+          # One line names NoClassDefFoundError and is expected: the engine warns that the MCP SDK's
+          # JSON Schema checks are off, since that validator needs networknt 3.x and Polychro keeps
+          # 1.x (see the root pom.xml). Only that line is left out; any other missing class fails.
+          if grep -v -E "not validated against their JSON Schema.*com/networknt/schema/dialect/Dialects" "$RUNNER_TEMP/serve.log" \
+              | grep -E "NoClassDefFoundError|ClassNotFoundException|ServiceConfigurationError"; then
             echo "FAIL: jlink module-set regression on serve"; exit 1
           fi
           [ "$LISTENING" -eq 1 ] || { echo "FAIL: serve never listened on port 3001"; exit 1; }
