@@ -1,6 +1,6 @@
 # Polychro Python SDK
 
-Thin wrapper for the polychro CLI — deterministic linting for spec-driven development.
+Thin wrapper for the CLI of Polychro, the Agentic Spec Linter — deterministic linting for spec-driven development.
 
 ## Installation
 
