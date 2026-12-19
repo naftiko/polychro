@@ -4,15 +4,22 @@ description: 'Run Polychro linting on YAML/JSON specs with SARIF output for GitH
 # Requires GitHub Actions Runner 2.327.1 or newer. This composite action invokes
 # actions/cache@v6 and github/codeql-action/upload-sarif@v4, both of which run on
 # the Node24 runtime; older self-hosted runners will fail before Polychro runs.
+# It also needs Python 3.8 or newer on the runner, which every GitHub-hosted runner has.
+# Supported runners: Linux x64 and arm64, macOS arm64 and Windows x64, the platforms Polychro
+# publishes a release archive for (no macOS Intel, no Windows arm64).
 branding:
   icon: 'shield'
   color: 'purple'
 
 inputs:
   files:
-    description: 'Glob pattern(s) for files to lint (comma or newline separated)'
+    description: >-
+      Glob pattern(s) for files to lint, separated by commas or newlines. `*` matches within a
+      folder, `**` any number of folders (none included), `{a,b}` alternatives, and a pattern
+      starting with ! excludes files. Hidden files and folders are matched too, but never the .git
+      folder. The action fails when no file matches.
     required: true
-    default: '**/*.yml'
+    default: '**/*.{yml,yaml}'
   ruleset:
     description: 'Path to custom ruleset file'
     required: false
@@ -27,20 +34,30 @@ inputs:
     required: false
     default: 'sarif'
   fail-on:
-    description: 'Minimum severity to fail the action: error, warn, info, hint'
+    description: >-
+      Minimum severity to fail the action: error, warn, info, hint. info and hint need format
+      sarif or json.
     required: false
     default: 'error'
   version:
-    description: 'Polychro version to use'
+    description: >-
+      Polychro version to use, such as 1.0.0-beta11 (1.0.0-beta9 or later), or latest for the
+      newest release, pre-releases included
     required: false
     default: 'latest'
 
 outputs:
   sarif-file:
-    description: 'Path to the generated SARIF file'
+    description: 'Path to the generated SARIF file (format sarif only)'
     value: ${{ steps.lint.outputs.sarif-file }}
+  output-file:
+    description: 'Path to the file holding Polychro''s output, in the requested format'
+    value: ${{ steps.lint.outputs.output-file }}
+  file-count:
+    description: 'Number of files the patterns matched and Polychro linted'
+    value: ${{ steps.lint.outputs.file-count }}
   exit-code:
-    description: 'Exit code (0 = clean, 1 = threshold exceeded)'
+    description: '0 = clean, 1 = threshold exceeded, 2 = Polychro could not lint'
     value: ${{ steps.lint.outputs.exit-code }}
   summary:
     description: 'Markdown summary of lint results'
@@ -49,92 +66,89 @@ outputs:
 runs:
   using: 'composite'
   steps:
-    # The native executable lives in ~/.polychro/native, apart from what scripts/install.sh
-    # writes (~/.polychro/bin, current, versions), so neither one overwrites the other.
-    - name: Cache Polychro binary
+    # "latest" resolves to the newest release, pre-releases included, which /releases/latest
+    # would skip. The token goes only to github.com, never to another host.
+    - name: Resolve Polychro version
+      id: version
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        version="${INPUT_VERSION#v}"
+        if [ -z "$INPUT_VERSION" ] || [ "$INPUT_VERSION" = "latest" ]; then
+          auth=()
+          if [ -n "$GH_TOKEN" ] && [ "$GITHUB_SERVER_URL" = "https://github.com" ]; then
+            auth=(-H "Authorization: Bearer $GH_TOKEN")
+          fi
+          releases=$(curl -fsSL "${auth[@]}" "https://api.github.com/repos/naftiko/polychro/releases?per_page=1") \
+            || { echo "::error::Could not list the Polychro releases to resolve 'latest'"; exit 1; }
+          version=$(printf '%s\n' "$releases" | grep '"tag_name"' | head -n1 \
+            | sed -E 's/.*"tag_name": *"v?([^"]+)".*/\1/') || true
+        fi
+        case "$version" in
+          ""|.|..|*[!A-Za-z0-9._+-]*) echo "::error::Invalid Polychro version: '$INPUT_VERSION'"; exit 1 ;;
+        esac
+        # On Windows, a path that both Git Bash and PowerShell read the same way.
+        base="$HOME"
+        [ "$RUNNER_OS" = "Windows" ] && base=$(cygpath -m "$HOME")
+        echo "tag=v$version" >> "$GITHUB_OUTPUT"
+        echo "home=$base/.polychro-action/$version" >> "$GITHUB_OUTPUT"
+
+    # Not on Windows: the installer's "current" there is a junction, which the cache does not keep.
+    - name: Cache Polychro
+      if: runner.os != 'Windows'
+      id: cache
       uses: actions/cache@v6
       with:
-        path: ~/.polychro/native
-        key: polychro-native-${{ inputs.version }}-${{ runner.os }}-${{ runner.arch }}
+        path: ${{ steps.version.outputs.home }}
+        key: polychro-action-${{ steps.version.outputs.tag }}-${{ runner.os }}-${{ runner.arch }}
 
-    - name: Download Polychro binary
+    # The installers of this repository download the release archive for the runner, check its
+    # SHA-256 and unpack it, apart from any Polychro installed on the runner by other means.
+    - name: Install Polychro
+      if: runner.os != 'Windows'
       shell: bash
+      env:
+        CACHE_HIT: ${{ steps.cache.outputs.cache-hit }}
+        POLYCHRO_HOME: ${{ steps.version.outputs.home }}
+        POLYCHRO_VERSION: ${{ steps.version.outputs.tag }}
+        POLYCHRO_NO_MODIFY_RC: '1'
       run: |
-        POLYCHRO_BIN="$HOME/.polychro/native/polychro"
-        if [ ! -f "$POLYCHRO_BIN" ]; then
-          mkdir -p "$HOME/.polychro/native"
-          VERSION="${{ inputs.version }}"
-          if [ "$VERSION" = "latest" ]; then
-            VERSION=$(curl -fSL https://api.github.com/repos/naftiko/polychro/releases/latest | grep '"tag_name"' | sed 's/.*"v\(.*\)".*/\1/')
-          fi
-          OS=$(uname -s | tr '[:upper:]' '[:lower:]')
-          ARCH=$(uname -m | sed 's/x86_64/x64/' | sed 's/aarch64/arm64/')
-          BINARY="polychro-${OS}-${ARCH}"
-          curl -fSL "https://github.com/naftiko/polychro/releases/download/v${VERSION}/${BINARY}" -o "$POLYCHRO_BIN"
-          chmod +x "$POLYCHRO_BIN"
+        if [ "$CACHE_HIT" = "true" ] && [ -d "$POLYCHRO_HOME/current" ]; then
+          echo "Polychro $POLYCHRO_VERSION restored from the cache"
+        else
+          sh "$GITHUB_ACTION_PATH/scripts/install.sh"
         fi
-        echo "$HOME/.polychro/native" >> "$GITHUB_PATH"
 
+    - name: Install Polychro (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        POLYCHRO_HOME: ${{ steps.version.outputs.home }}
+        POLYCHRO_VERSION: ${{ steps.version.outputs.tag }}
+        POLYCHRO_NO_MODIFY_PATH: '1'
+      run: '& (Join-Path $env:GITHUB_ACTION_PATH "scripts/install.ps1")'
+
+    # The inputs reach the script as environment variables, never as text in the script.
     - name: Run Polychro lint
       id: lint
       shell: bash
+      env:
+        POLYCHRO_HOME: ${{ steps.version.outputs.home }}
+        INPUT_FILES: ${{ inputs.files }}
+        INPUT_RULESET: ${{ inputs.ruleset }}
+        INPUT_SCHEMA: ${{ inputs.schema }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_FORMAT: ${{ inputs.format }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
       run: |
-        ARGS="lint --format ${{ inputs.format }}"
-        if [ -n "${{ inputs.ruleset }}" ]; then
-          ARGS="$ARGS --ruleset ${{ inputs.ruleset }}"
-        fi
-        if [ -n "${{ inputs.schema }}" ]; then
-          ARGS="$ARGS --schema ${{ inputs.schema }}"
-        fi
-        if [ -n "${{ inputs.config }}" ]; then
-          ARGS="$ARGS --config ${{ inputs.config }}"
-        fi
-
-        # Expand glob patterns
-        FILES=$(find . -path './.git' -prune -o -type f | while IFS= read -r f; do
-          for pattern in $(echo "${{ inputs.files }}" | tr ',' '\n'); do
-            if [[ "${f#./}" == $pattern ]]; then
-              echo "${f#./}"
-              break
-            fi
-          done
-        done | sort -u)
-
-        if [ -z "$FILES" ]; then
-          echo "No files matched the pattern: ${{ inputs.files }}"
-          echo "exit-code=0" >> "$GITHUB_OUTPUT"
-          exit 0
-        fi
-
-        SARIF_FILE="${RUNNER_TEMP}/polychro-results.sarif"
-        # By its path, not through PATH: if scripts/install.sh also ran on this runner, which
-        # polychro PATH finds first depends on the order of the GITHUB_PATH additions.
-        "$HOME/.polychro/native/polychro" $ARGS $FILES > "$SARIF_FILE" 2>"${RUNNER_TEMP}/polychro.err" || true
-
-        echo "sarif-file=$SARIF_FILE" >> "$GITHUB_OUTPUT"
-
-        # Determine exit code based on fail-on threshold
-        ERROR_COUNT=$(cat "$SARIF_FILE" | python3 -c "
-        import json, sys
-        data = json.load(sys.stdin)
-        results = data.get('runs', [{}])[0].get('results', [])
-        threshold = '${{ inputs.fail-on }}'.lower()
-        levels = {'error': 0, 'warning': 1, 'note': 2}
-        threshold_level = levels.get(threshold, levels.get('error', 0))
-        count = sum(1 for r in results if levels.get(r.get('level', 'note'), 2) <= threshold_level)
-        print(count)
-        " 2>/dev/null || echo "0")
-
-        if [ "$ERROR_COUNT" -gt 0 ]; then
-          echo "exit-code=1" >> "$GITHUB_OUTPUT"
-          echo "summary=**Polychro Lint:** $ERROR_COUNT issue(s) at or above '${{ inputs.fail-on }}' threshold" >> "$GITHUB_OUTPUT"
-        else
-          echo "exit-code=0" >> "$GITHUB_OUTPUT"
-          echo "summary=**Polychro Lint:** No issues found" >> "$GITHUB_OUTPUT"
-        fi
+        python=$(command -v python3 || command -v python) \
+          || { echo "::error::The Polychro action needs Python 3.8 or newer on the runner"; exit 1; }
+        "$python" "$GITHUB_ACTION_PATH/scripts/action/lint.py"
 
     - name: Upload SARIF to GitHub Code Scanning
-      if: inputs.format == 'sarif' && always()
+      if: ${{ !cancelled() && steps.lint.outputs.sarif-file != '' }}
       uses: github/codeql-action/upload-sarif@v4
       with:
         sarif_file: ${{ steps.lint.outputs.sarif-file }}
@@ -142,6 +156,8 @@ runs:
     - name: Fail if threshold exceeded
       if: steps.lint.outputs.exit-code == '1'
       shell: bash
+      env:
+        FAIL_ON: ${{ inputs.fail-on }}
       run: |
-        echo "::error::Polychro lint failed — issues found at or above '${{ inputs.fail-on }}' severity"
+        echo "::error::Polychro lint failed: issues found at or above '$FAIL_ON' severity"
         exit 1
