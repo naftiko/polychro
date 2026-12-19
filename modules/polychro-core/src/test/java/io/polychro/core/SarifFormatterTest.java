@@ -89,35 +89,105 @@ class SarifFormatterTest {
     }
 
     @Test
-    void formatShouldIncludeLocationWithPath() throws Exception {
+    void formatShouldPutThePathInALogicalLocationWhenTheDiagnosticHasNoFile() throws Exception {
         Diagnostic d = new Diagnostic(Severity.ERROR, "r1", "msg", "$.field", null);
         String result = formatter.format(List.of(d));
         JsonNode sarif = mapper.readTree(result);
         JsonNode location = sarif.get("runs").get(0).get("results").get(0).get("locations").get(0);
-        assertEquals("$.field", location.get("physicalLocation").get("artifactLocation").get("uri").asText());
+        assertEquals("$.field", location.get("logicalLocations").get(0).get("fullyQualifiedName").asText());
+        assertFalse(location.has("physicalLocation"));
     }
 
     @Test
-    void formatShouldIncludeLocationWithRange() throws Exception {
+    void formatShouldPutTheFileInTheArtifactUriAndThePathInALogicalLocation() throws Exception {
+        Diagnostic d = new Diagnostic(Severity.ERROR, "r1", "msg", "$.field", null)
+                .withFile("specs/api.yml");
+        String result = formatter.format(List.of(d));
+        JsonNode location = mapper.readTree(result).at("/runs/0/results/0/locations/0");
+        assertEquals("specs/api.yml", location.at("/physicalLocation/artifactLocation/uri").asText());
+        assertFalse(location.get("physicalLocation").has("region"));
+        assertEquals("$.field", location.at("/logicalLocations/0/fullyQualifiedName").asText());
+    }
+
+    @Test
+    void formatShouldIncludeTheRangeAsTheRegionOfTheFile() throws Exception {
         SourceRange range = new SourceRange(10, 5, 12, 20);
-        Diagnostic d = new Diagnostic(Severity.ERROR, "r1", "msg", null, range);
+        Diagnostic d = new Diagnostic(Severity.ERROR, "r1", "msg", null, range).withFile("api.yml");
         String result = formatter.format(List.of(d));
         JsonNode sarif = mapper.readTree(result);
-        JsonNode region = sarif.get("runs").get(0).get("results").get(0)
-                .get("locations").get(0).get("physicalLocation").get("region");
+        JsonNode location = sarif.get("runs").get(0).get("results").get(0).get("locations").get(0);
+        JsonNode region = location.get("physicalLocation").get("region");
         assertEquals(10, region.get("startLine").asInt());
         assertEquals(5, region.get("startColumn").asInt());
         assertEquals(12, region.get("endLine").asInt());
         assertEquals(20, region.get("endColumn").asInt());
+        assertFalse(location.has("logicalLocations"));
     }
 
     @Test
-    void formatShouldOmitLocationsWhenNoPathOrRange() throws Exception {
-        Diagnostic d = new Diagnostic(Severity.WARN, "r1", "msg", null, null);
+    void formatShouldOmitLocationsWhenNoFileOrPath() throws Exception {
+        // A range alone cannot be placed: a SARIF region needs the artifact it belongs to.
+        Diagnostic d = new Diagnostic(Severity.WARN, "r1", "msg", null, new SourceRange(1, 0, 1, 4));
         String result = formatter.format(List.of(d));
         JsonNode sarif = mapper.readTree(result);
         JsonNode resultNode = sarif.get("runs").get(0).get("results").get(0);
         assertFalse(resultNode.has("locations"));
+    }
+
+    @Test
+    void artifactUriShouldMakeARelativeFileARelativeUriWithSlashes() {
+        assertEquals("specs/sub/api.yml", SarifFormatter.artifactUri("specs\\sub\\api.yml", '\\'));
+        assertEquals("specs/api.yml", SarifFormatter.artifactUri("./specs//./api.yml", '/'));
+        assertEquals("../api.yml", SarifFormatter.artifactUri("../api.yml", '/'));
+    }
+
+    @Test
+    void artifactUriShouldPercentEncodeSpacesColonsPercentAndNonAsciiCharacters() {
+        assertEquals("my%20spec%3Av1%25.yml", SarifFormatter.artifactUri("my spec:v1%.yml", '/'));
+        assertEquals("caf%C3%A9/a%23b%3Fc.yml", SarifFormatter.artifactUri("café/a#b?c.yml", '/'));
+        assertEquals("a-b_c.d~e!$&'()*+,;=@.yml", SarifFormatter.artifactUri("a-b_c.d~e!$&'()*+,;=@.yml", '/'));
+    }
+
+    @Test
+    void artifactUriShouldMakeAnAbsoluteFileAFileUri() {
+        assertEquals("file:///home/me/my%20api.yml", SarifFormatter.artifactUri("/home/me/my api.yml", '/'));
+        assertEquals("file:///home/api.yml", SarifFormatter.artifactUri("//home/api.yml", '/'));
+        assertEquals("file:///C:/work/my%20api.yml", SarifFormatter.artifactUri("C:\\work\\my api.yml", '\\'));
+        assertEquals("file://server/share/api.yml", SarifFormatter.artifactUri("\\\\server\\share\\api.yml", '\\'));
+        assertEquals("file:///api.yml", SarifFormatter.artifactUri("\\api.yml", '\\'));
+    }
+
+    @Test
+    void artifactUriShouldTreatADriveLikeNameAsRelativeOutsideWindowsOrWithoutASlash() {
+        assertEquals("C%3A/work/api.yml", SarifFormatter.artifactUri("C:/work/api.yml", '/'));
+        assertEquals("C%3Aapi.yml", SarifFormatter.artifactUri("C:api.yml", '\\'));
+        assertEquals("1%3A/api.yml", SarifFormatter.artifactUri("1:\\api.yml", '\\'));
+        assertEquals("ab", SarifFormatter.artifactUri("ab", '\\'));
+    }
+
+    @Test
+    void artifactUriShouldUseThePlatformSeparator() {
+        String expected = java.io.File.separatorChar == '\\' ? "a/b.yml" : "a%5Cb.yml";
+        assertEquals(expected, SarifFormatter.artifactUri("a\\b.yml"));
+    }
+
+    @Test
+    void formatShouldListEachRuleOnceAndPointEveryResultToItsIndex() throws Exception {
+        // Issue #184: the same problem in two files gives two results of one rule; SARIF requires
+        // the rules to be unique.
+        Diagnostic d = new Diagnostic(Severity.WARN, "r1", "msg", "$.x", null);
+        Diagnostic other = new Diagnostic(Severity.ERROR, "r2", "msg", "$.y", null);
+        JsonNode run = mapper.readTree(formatter.format(
+                List.of(d.withFile("a.yml"), other.withFile("a.yml"), d.withFile("b.yml"))))
+                .get("runs").get(0);
+        JsonNode rules = run.at("/tool/driver/rules");
+        assertEquals(2, rules.size());
+        assertEquals("r1", rules.get(0).get("id").asText());
+        assertEquals("r2", rules.get(1).get("id").asText());
+        JsonNode results = run.get("results");
+        assertEquals(0, results.get(0).get("ruleIndex").asInt());
+        assertEquals(1, results.get(1).get("ruleIndex").asInt());
+        assertEquals(0, results.get(2).get("ruleIndex").asInt());
     }
 
     @Test

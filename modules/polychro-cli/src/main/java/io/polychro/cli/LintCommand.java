@@ -124,7 +124,10 @@ public class LintCommand implements Runnable {
             if (doc == null) {
                 return 2;
             }
-            allDiagnostics.addAll(linter.lint(doc));
+            // Each result names its file, as the user gave it (issue #184).
+            for (Diagnostic diagnostic : linter.lint(doc)) {
+                allDiagnostics.add(diagnostic.withFile(file.toString()));
+            }
         }
 
         DiagnosticFormatter formatter = resolveFormatter(format);

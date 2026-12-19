@@ -34,6 +34,9 @@ public class JsonFormatter implements DiagnosticFormatter {
         if (diagnostics != null) {
             for (Diagnostic d : diagnostics) {
                 ObjectNode node = MAPPER.createObjectNode();
+                if (d.file() != null) {
+                    node.put("file", d.file());
+                }
                 node.put("severity", d.severity().name().toLowerCase());
                 node.put("message", d.message());
                 if (d.code() != null) {

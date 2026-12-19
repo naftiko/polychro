@@ -350,7 +350,8 @@ jobs:
             lint step-6-openapi.yml -s openapi-schema.json -r openapi-ruleset.yml
           # The jar runs GraalJS without runtime compilation; PolychroCli turns the notice off,
           # and slf4j-simple only prints warnings and errors. A clean run prints no log line
-          # ("WARN ClassName - ..."; a diagnostic reads "WARN [rule]: ..." or "ERROR at ...").
+          # ("WARN ClassName - ..."; a diagnostic reads "<file>: WARN [rule]: ..." or
+          # "<file>: ERROR at ...").
           OUT=$("$POLYCHRO" lint step-6-openapi.yml -s openapi-schema.json -r openapi-ruleset.yml 2>&1 || true)
           if echo "$OUT" | grep -iE "polyglot engine|slf4j" || echo "$OUT" | grep -E "^(WARN|ERROR) [A-Z][A-Za-z0-9]* - "; then
             echo "FAIL: start-up warnings leak into the output"; FAIL=1
