@@ -46,7 +46,10 @@ public interface FunctionProvider {
      * providers keep working.
      *
      * @param functionsDir   the ruleset's custom-functions directory, or {@code null} if undeclared
-     * @param functionNames  the function names declared by the ruleset (never {@code null})
+     * @param functionNames  the function names declared by the ruleset (never {@code null}). In a
+     *                       ruleset composed through {@code extends}, a function of an extended
+     *                       ruleset whose name is taken can come as {@code name@<extends ref>}: its
+     *                       declared name is the text before the first {@code @}
      * @return the rule functions this provider contributes for the given ruleset
      */
     default List<RuleFunction> functions(Path functionsDir, List<String> functionNames) {

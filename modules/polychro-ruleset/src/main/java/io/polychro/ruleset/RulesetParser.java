@@ -160,6 +160,11 @@ public class RulesetParser {
 
         List<Function> functions = new ArrayList<>(functionNames.size());
         for (String functionName : functionNames) {
+            if (functionName.contains(RulesetComposer.QUALIFIER)) {
+                // `name@ruleset` names a function that `extends` qualified by its ruleset.
+                throw new RulesetParseException("Function name '" + functionName + "' must not contain '"
+                        + RulesetComposer.QUALIFIER + "', which marks a function of an extended ruleset");
+            }
             Function function = getFunction(functionsBasePath, functionsDir, functionName, parseMode);
             if (function != null) {
                 functions.add(function);
