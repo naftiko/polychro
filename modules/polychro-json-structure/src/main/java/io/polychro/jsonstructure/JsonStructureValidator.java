@@ -118,7 +118,7 @@ class JsonStructureValidator implements Validator {
         if (location == null || !location.isKnown()) {
             return null;
         }
-        return new SourceRange(location.getLine(), location.getColumn(),
+        return SourceRange.fromOneBased(location.getLine(), location.getColumn(),
                 location.getLine(), location.getColumn());
     }
 

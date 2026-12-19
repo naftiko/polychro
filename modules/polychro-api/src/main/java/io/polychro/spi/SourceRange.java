@@ -16,15 +16,11 @@ package io.polychro.spi;
 /**
  * A 0-based line/column range within a source document.
  *
- * <p>The <strong>target convention</strong> is 0-based on both axes, to match Spectral and the LSP
- * {@code Position} convention that editor consumers expect (a value at file line 1 / column 1 is
- * {@code startLine == 0}, {@code startColumn == 0}). The end is exclusive.
- *
- * <p><strong>Known alpha limitation:</strong> only the YAML producer ({@link JacksonSourceMap}) is
- * fully aligned with this convention today. The Checkov, Markdown, HTML and JSON-Structure
- * producers still emit 1-based positions and are tracked as migration debt (see issues #34&ndash;#37).
- * Until those are migrated, do not assume every {@code SourceRange} in the engine is 0-based:
- * only ranges resolved from a YAML document are guaranteed to be.
+ * <p>Every range is 0-based on both axes, to match Spectral and the LSP {@code Position}
+ * convention that editor consumers expect (a value at file line 1 / column 1 is
+ * {@code startLine == 0}, {@code startColumn == 0}). The end is exclusive. A producer that reads
+ * 1-based positions from a parser converts them with {@link #fromOneBased(int, int, int, int)}.
+ * Output formats that count from 1, such as SARIF, add 1 when they write a range (issue #266).
  *
  * @param startLine   0-based start line
  * @param startColumn 0-based start column
@@ -32,4 +28,19 @@ package io.polychro.spi;
  * @param endColumn   0-based exclusive end column
  */
 public record SourceRange(int startLine, int startColumn, int endLine, int endColumn) {
+
+    /**
+     * The range of 1-based positions, as most parsers report them (jsoup, json-structure, Checkov).
+     * A position below 1, such as an unknown column, gives 0.
+     *
+     * @param startLine   1-based start line
+     * @param startColumn 1-based start column
+     * @param endLine     1-based end line
+     * @param endColumn   1-based exclusive end column
+     * @return the 0-based range
+     */
+    public static SourceRange fromOneBased(int startLine, int startColumn, int endLine, int endColumn) {
+        return new SourceRange(Math.max(0, startLine - 1), Math.max(0, startColumn - 1),
+                Math.max(0, endLine - 1), Math.max(0, endColumn - 1));
+    }
 }

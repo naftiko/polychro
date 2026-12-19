@@ -86,8 +86,9 @@ class ActionIntegrationTest {
                 .get("locations").get(0).get("physicalLocation");
 
         assertEquals("file.yml", location.get("artifactLocation").get("uri").asText());
-        assertEquals(5, location.get("region").get("startLine").asInt());
-        assertEquals(2, location.get("region").get("startColumn").asInt());
+        // A SourceRange is 0-based, a SARIF region 1-based.
+        assertEquals(6, location.get("region").get("startLine").asInt());
+        assertEquals(3, location.get("region").get("startColumn").asInt());
     }
 
     @Test

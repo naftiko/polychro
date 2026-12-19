@@ -97,11 +97,12 @@ public class SarifFormatter implements DiagnosticFormatter {
                         artifactLocation.put("uri", artifactUri(d.file()));
                         physicalLocation.set("artifactLocation", artifactLocation);
                         if (d.range() != null) {
+                            // A SourceRange is 0-based; a SARIF region is 1-based (issue #266).
                             ObjectNode region = MAPPER.createObjectNode();
-                            region.put("startLine", d.range().startLine());
-                            region.put("startColumn", d.range().startColumn());
-                            region.put("endLine", d.range().endLine());
-                            region.put("endColumn", d.range().endColumn());
+                            region.put("startLine", d.range().startLine() + 1);
+                            region.put("startColumn", d.range().startColumn() + 1);
+                            region.put("endLine", d.range().endLine() + 1);
+                            region.put("endColumn", d.range().endColumn() + 1);
                             physicalLocation.set("region", region);
                         }
                         location.set("physicalLocation", physicalLocation);

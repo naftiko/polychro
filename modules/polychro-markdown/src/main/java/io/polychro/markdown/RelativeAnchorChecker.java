@@ -78,7 +78,7 @@ class RelativeAnchorChecker {
                 diagnostics.add(new Diagnostic(Severity.WARN, "broken-relative-anchor",
                         "Anchor '#" + anchor + "' not found in " + pathPart,
                         null,
-                        new SourceRange(link.line(), 1, link.line(), 1)));
+                        new SourceRange(link.line(), 0, link.line(), 0)));
             }
         }
 
