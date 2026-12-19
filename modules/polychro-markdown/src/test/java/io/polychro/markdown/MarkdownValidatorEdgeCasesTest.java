@@ -190,7 +190,7 @@ class MarkdownValidatorEdgeCasesTest {
         validator.checkCodeBlockLanguage(new Document(root, "markdown", null), diagnostics);
 
         assertEquals(1, diagnostics.size());
-        assertEquals(new io.polychro.spi.SourceRange(1, 1, 1, 1), diagnostics.getFirst().range());
+        assertEquals(new io.polychro.spi.SourceRange(0, 0, 0, 0), diagnostics.getFirst().range());
     }
 
     @Test
@@ -249,7 +249,7 @@ class MarkdownValidatorEdgeCasesTest {
 
         assertEquals(1, diagnostics.size());
         assertEquals("inconsistent-list-marker", diagnostics.getFirst().code());
-        assertEquals(new io.polychro.spi.SourceRange(1, 1, 1, 1), diagnostics.getFirst().range());
+        assertEquals(new io.polychro.spi.SourceRange(0, 0, 0, 0), diagnostics.getFirst().range());
     }
 
     @Test

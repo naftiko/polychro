@@ -196,12 +196,14 @@ class MarkdownProjector implements FormatProjector<MarkdownParseResult> {
     }
 
     private SourceRange frontmatterRange(MarkdownParseResult parsed) {
-        int endLine = Math.max(1, parsed.frontmatter().bodyStartLine() - 1);
-        return new SourceRange(1, 1, endLine, 1);
+        // bodyStartLine is 1-based: the frontmatter ends on the line before, 0-based bodyStartLine - 2.
+        int endLine = Math.max(0, parsed.frontmatter().bodyStartLine() - 2);
+        return new SourceRange(0, 0, endLine, 0);
     }
 
     private SourceRange rangeFor(org.commonmark.node.Node node, int bodyStartLine) {
-        int line = MarkdownValidator.getNodeLine(node, bodyStartLine);
-        return new SourceRange(line, 1, line, 1);
+        // getNodeLine is 1-based.
+        int line = MarkdownValidator.getNodeLine(node, bodyStartLine) - 1;
+        return new SourceRange(line, 0, line, 0);
     }
 }

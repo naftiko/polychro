@@ -295,8 +295,8 @@ class HtmlProjector implements FormatProjector<HtmlParseResult> {
             int startCol = range.start().columnNumber();
             int endLine = range.end().lineNumber();
             int endCol = range.end().columnNumber();
-            return new SourceRange(startLine, startCol, endLine, endCol);
+            return SourceRange.fromOneBased(startLine, startCol, endLine, endCol);
         }
-        return new SourceRange(1, 1, 1, 1);
+        return new SourceRange(0, 0, 0, 0);
     }
 }

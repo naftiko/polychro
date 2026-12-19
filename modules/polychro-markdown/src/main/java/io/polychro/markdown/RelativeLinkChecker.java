@@ -40,7 +40,7 @@ class RelativeLinkChecker {
                 diagnostics.add(new Diagnostic(Severity.WARN, "broken-relative-link",
                         "Empty relative link href",
                         null,
-                        new SourceRange(link.line(), 1, link.line(), 1)));
+                        new SourceRange(link.line(), 0, link.line(), 0)));
                 continue;
             }
 
@@ -57,7 +57,7 @@ class RelativeLinkChecker {
                 diagnostics.add(new Diagnostic(Severity.WARN, "broken-relative-link",
                         "Absolute path not allowed in relative link: " + pathPart,
                         null,
-                        new SourceRange(link.line(), 1, link.line(), 1)));
+                        new SourceRange(link.line(), 0, link.line(), 0)));
                 continue;
             }
 
@@ -76,13 +76,13 @@ class RelativeLinkChecker {
                     diagnostics.add(new Diagnostic(Severity.WARN, "broken-relative-link",
                             "Relative link target not found: " + pathPart,
                             null,
-                            new SourceRange(link.line(), 1, link.line(), 1)));
+                            new SourceRange(link.line(), 0, link.line(), 0)));
                 }
             } catch (InvalidPathException e) {
                 diagnostics.add(new Diagnostic(Severity.WARN, "broken-relative-link",
                         "Invalid path in relative link: " + pathPart,
                         null,
-                        new SourceRange(link.line(), 1, link.line(), 1)));
+                        new SourceRange(link.line(), 0, link.line(), 0)));
             }
         }
 

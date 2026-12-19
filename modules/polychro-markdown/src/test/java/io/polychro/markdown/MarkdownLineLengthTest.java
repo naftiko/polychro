@@ -84,10 +84,10 @@ class MarkdownLineLengthTest {
     @Test
     void validateShouldReportCorrectLineNumber() {
         String line = "a".repeat(121);
-        // line is on line 3 (1=heading, 2=blank, 3=long line)
+        // line is on line 3 (1=heading, 2=blank, 3=long line): 0-based line 2, from column 120
         String content = "# Title\n\n" + line + "\n";
         List<Diagnostic> result = validator(120).validate(doc(content));
         Diagnostic d = result.stream().filter(diag -> diag.code().equals("line-too-long")).findFirst().orElseThrow();
-        assertEquals(3, d.range().startLine());
+        assertEquals(new io.polychro.spi.SourceRange(2, 120, 2, 121), d.range());
     }
 }

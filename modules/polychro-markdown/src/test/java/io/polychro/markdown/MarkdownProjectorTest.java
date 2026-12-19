@@ -84,12 +84,12 @@ class MarkdownProjectorTest {
 
         Document projected = projector.project(parsed, "docs/example.md");
 
-        assertEquals(new SourceRange(1, 1, 3, 1), projected.sourceMap().resolve("$.document.frontmatter"));
-        assertEquals(new SourceRange(5, 1, 5, 1), projected.sourceMap().resolve("$.document.blocks[0]"));
-        assertEquals(new SourceRange(7, 1, 7, 1), projected.sourceMap().resolve("$.document.blocks[1]"));
-        assertEquals(new SourceRange(9, 1, 9, 1), projected.sourceMap().resolve("$.document.blocks[2]"));
-        assertEquals(new SourceRange(11, 1, 11, 1), projected.sourceMap().resolve("$.document.blocks[3]"));
-        assertEquals(new SourceRange(9, 1, 9, 1), projected.sourceMap().resolve("$.document.blocks[2].links[0]"));
+        assertEquals(new SourceRange(0, 0, 2, 0), projected.sourceMap().resolve("$.document.frontmatter"));
+        assertEquals(new SourceRange(4, 0, 4, 0), projected.sourceMap().resolve("$.document.blocks[0]"));
+        assertEquals(new SourceRange(6, 0, 6, 0), projected.sourceMap().resolve("$.document.blocks[1]"));
+        assertEquals(new SourceRange(8, 0, 8, 0), projected.sourceMap().resolve("$.document.blocks[2]"));
+        assertEquals(new SourceRange(10, 0, 10, 0), projected.sourceMap().resolve("$.document.blocks[3]"));
+        assertEquals(new SourceRange(8, 0, 8, 0), projected.sourceMap().resolve("$.document.blocks[2].links[0]"));
         assertNull(projected.sourceMap().resolve("$.document.headings[0]"));
         assertNull(projected.sourceMap().resolve("$.document.codeBlocks[0]"));
         assertNull(projected.sourceMap().resolve("$.document.lists[0]"));

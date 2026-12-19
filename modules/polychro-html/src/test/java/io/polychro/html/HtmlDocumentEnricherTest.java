@@ -64,6 +64,8 @@ class HtmlDocumentEnricherTest {
 
         SourceRange range = enriched.sourceMap().resolve("$.document.nodes[0]");
         assertNotNull(range, "Expected a resolved SourceRange for the first projected node");
+        // The document is one line: 0-based, every node starts on line 0.
+        assertEquals(0, range.startLine());
     }
 
     @Test
