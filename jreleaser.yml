@@ -8,7 +8,7 @@
 project:
   name: polychro
   description: The Polychro command-line interface
-  longDescription: Spec-driven linter for AI-generated specs, in-process, multi-format and agent-native.
+  longDescription: The Agentic Spec Linter for AI-generated specs, in-process, multi-format and agent-native, and the Capability Linter for Ikanos Capability Specs.
   links:
     homepage: https://shipyard.naftiko.io/polychro/
   authors:
