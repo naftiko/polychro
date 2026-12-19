@@ -13,20 +13,33 @@
  */
 package io.polychro.ruleset;
 
+import com.fasterxml.jackson.core.JsonLocation;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import io.polychro.ruleset.utils.FileUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.IOError;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -36,6 +49,8 @@ public class RulesetParser {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(RulesetParser.class);
     private static final ObjectMapper YAML_MAPPER = new ObjectMapper(new YAMLFactory());
+    private static final ObjectMapper JSON_MAPPER = new ObjectMapper()
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     public static final List<String> SUPPORTED_SCRIPT_EXTENSIONS = List.of(".js", ".py", ".groovy");
 
     public enum RulesetSource {
@@ -54,7 +69,8 @@ public class RulesetParser {
         try {
             String content = FileUtils.getFileContentFromFileSystem(path);
             JsonNode root = YAML_MAPPER.readTree(content);
-            return parseNode(root, resolveBaseDir(path).toString(), RulesetSource.FILE_SYSTEM);
+            String baseDir = resolveBaseDir(path).toString();
+            return parseNode(root, baseDir, RulesetSource.FILE_SYSTEM, baseDir);
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to read ruleset: " + path, e);
         }
@@ -90,7 +106,7 @@ public class RulesetParser {
     public Ruleset parse(String yaml) {
         try {
             JsonNode root = YAML_MAPPER.readTree(yaml);
-            return parseNode(root, ".", RulesetSource.FILE_SYSTEM);
+            return parseNode(root, ".", RulesetSource.FILE_SYSTEM, ".");
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to parse ruleset YAML", e);
         }
@@ -112,7 +128,7 @@ public class RulesetParser {
                     String content = FileUtils.getFileContentFromFileSystem(path);
                     JsonNode root = YAML_MAPPER.readTree(content);
                     yield parseNode(root, resolveBaseDir(path).resolve(functionsBasePath).toString(),
-                            RulesetSource.FILE_SYSTEM);
+                            RulesetSource.FILE_SYSTEM, resolveBaseDir(path).toString());
                 } catch (IOException e) {
                     throw new UncheckedIOException("Failed to read ruleset: " + path, e);
                 }
@@ -121,7 +137,8 @@ public class RulesetParser {
                 try {
                     String content = FileUtils.getFileContentFromClasspath(rulesetPath);
                     JsonNode root = YAML_MAPPER.readTree(content);
-                    yield parseNode(root, functionsBasePath, RulesetSource.CLASSPATH);
+                    yield parseNode(root, functionsBasePath, RulesetSource.CLASSPATH,
+                            rulesetPath.substring(0, Math.max(0, rulesetPath.lastIndexOf('/'))));
                 } catch (IOException e) {
                     throw new UncheckedIOException("Failed to read ruleset: " + rulesetPath, e);
                 }
@@ -129,10 +146,17 @@ public class RulesetParser {
         };
     }
 
-    private Ruleset parseNode(JsonNode root, String functionsBasePath, RulesetSource parseMode) {
+    /**
+     * @param documentBase where a {@code $document} option of this ruleset is read from: the
+     *                     ruleset file's directory, the classpath directory of a bundled ruleset,
+     *                     or the working directory for inline ruleset content
+     */
+    private Ruleset parseNode(JsonNode root, String functionsBasePath, RulesetSource parseMode,
+            String documentBase) {
         if (!root.isObject()) {
             throw new RulesetParseException("Ruleset must be a YAML object");
         }
+        resolveDocumentOptions(root, parseMode, documentBase);
 
         JsonNode extendsNode = root.get("extends");
         List<String> extendsRefs = parseExtends(extendsNode);
@@ -380,6 +404,177 @@ public class RulesetParser {
             return Map.of();
         }
         return YAML_MAPPER.convertValue(node, Map.class);
+    }
+
+    /** Key that replaces a value of {@code functionOptions} by the parsed file it names. */
+    static final String DOCUMENT_KEY = "$document";
+    /** Escaped form that sends a literal {@code $document} key to the function. */
+    static final String ESCAPED_DOCUMENT_KEY = "$$document";
+
+    /**
+     * Replaces each {@code { $document: <path> }} in the {@code functionOptions} of the rules and
+     * {@code overrides} rules by the parsed YAML or JSON file, read relative to
+     * {@code documentBase} (naftiko/polychro#258), and unescapes {@code $$document} keys. The
+     * file is data: a {@code $document} inside it is not followed.
+     */
+    private void resolveDocumentOptions(JsonNode root, RulesetSource source, String documentBase) {
+        resolveRuleOptions(root.get("rules"), source, documentBase);
+        JsonNode overrides = root.get("overrides");
+        if (overrides != null && overrides.isArray()) {
+            for (JsonNode override : overrides) {
+                resolveRuleOptions(override.get("rules"), source, documentBase);
+            }
+        }
+    }
+
+    private void resolveRuleOptions(JsonNode rules, RulesetSource source, String documentBase) {
+        if (rules == null || !rules.isObject()) {
+            return;
+        }
+        for (var rule : rules.properties()) {
+            JsonNode then = rule.getValue().isObject() ? rule.getValue().get("then") : null;
+            List<JsonNode> actions = new ArrayList<>();
+            if (then != null && then.isObject()) {
+                actions.add(then);
+            } else if (then != null && then.isArray()) {
+                then.forEach(actions::add);
+            }
+            for (JsonNode action : actions) {
+                if (action.isObject() && action.has("functionOptions")) {
+                    JsonNode options = action.get("functionOptions");
+                    JsonNode resolved = resolveDocuments(options, rule.getKey(), "functionOptions",
+                            source, documentBase);
+                    if (options.has(DOCUMENT_KEY) && !resolved.isObject()) {
+                        throw documentError(rule.getKey(), "functionOptions",
+                                options.get(DOCUMENT_KEY).asText(), "must hold a mapping of options");
+                    }
+                    ((ObjectNode) action).set("functionOptions", resolved);
+                }
+            }
+        }
+    }
+
+    private JsonNode resolveDocuments(JsonNode node, String rule, String where, RulesetSource source,
+            String documentBase) {
+        if (node.isObject()) {
+            if (node.has(DOCUMENT_KEY)) {
+                JsonNode path = node.get(DOCUMENT_KEY);
+                if (node.size() != 1 || !path.isTextual()) {
+                    throw new RulesetParseException("Rule '" + rule + "', " + where + ": "
+                            + DOCUMENT_KEY + " must be the only key of its object, with a file path"
+                            + " as its value (write " + ESCAPED_DOCUMENT_KEY + " for a literal key)");
+                }
+                return readDocument(path.asText(), rule, where, source, documentBase);
+            }
+            ObjectNode resolved = YAML_MAPPER.createObjectNode();
+            for (var field : node.properties()) {
+                String key = ESCAPED_DOCUMENT_KEY.equals(field.getKey()) ? DOCUMENT_KEY : field.getKey();
+                resolved.set(key, resolveDocuments(field.getValue(), rule, where + "." + field.getKey(),
+                        source, documentBase));
+            }
+            return resolved;
+        }
+        if (node.isArray()) {
+            ArrayNode resolved = YAML_MAPPER.createArrayNode();
+            for (int i = 0; i < node.size(); i++) {
+                resolved.add(resolveDocuments(node.get(i), rule, where + "[" + i + "]", source,
+                        documentBase));
+            }
+            return resolved;
+        }
+        return node;
+    }
+
+    /**
+     * Reads the file a {@code $document} names. On the file system it must stay, once symbolic
+     * links are resolved, inside the declaring ruleset's directory or the working directory: a
+     * ruleset can read the project's files, not the rest of the machine. A message names the
+     * path as written and, for a file that does not parse, its line and column, never its
+     * content.
+     */
+    private JsonNode readDocument(String path, String rule, String where, RulesetSource source,
+            String documentBase) {
+        String content;
+        if (source == RulesetSource.CLASSPATH) {
+            try {
+                content = FileUtils.getFileContentFromClasspath(classpathResource(documentBase + "/" + path));
+            } catch (IOException e) {
+                throw documentError(rule, where, path, "is not found on the classpath");
+            }
+        } else {
+            Path file;
+            try {
+                file = Path.of(documentBase).resolve(path).toAbsolutePath().normalize();
+            } catch (InvalidPathException | IOError e) {
+                // IOError: a drive-relative path (Z:x) on a drive that is not mapped.
+                throw documentError(rule, where, path, "is not a valid path");
+            }
+            try {
+                // Checked twice: on the path as written, before any file system access (no lookup
+                // of a remote share or an outside file), then once symbolic links are resolved.
+                List<Path> allowed = List.of(Path.of(documentBase).toAbsolutePath().normalize(),
+                        Path.of(documentBase).toRealPath(), Path.of("").toAbsolutePath(),
+                        Path.of("").toRealPath());
+                requireInside(file, allowed, rule, where, path);
+                if (!Files.exists(file)) {
+                    throw documentError(rule, where, path, "is not found");
+                }
+                Path real = file.toRealPath();
+                requireInside(real, allowed, rule, where, path);
+                content = StandardCharsets.UTF_8.newDecoder()
+                        .decode(ByteBuffer.wrap(Files.readAllBytes(real))).toString();
+            } catch (IOException e) {
+                throw documentError(rule, where, path,
+                        "cannot be read (a directory, not readable, or not UTF-8)");
+            }
+        }
+        if (content.startsWith(BYTE_ORDER_MARK)) {
+            content = content.substring(1);
+        }
+        JsonNode document;
+        try {
+            boolean json = path.toLowerCase(Locale.ROOT).endsWith(".json");
+            document = (json ? JSON_MAPPER : YAML_MAPPER).readTree(content);
+        } catch (JsonProcessingException e) {
+            // A size or depth limit has no location; neither message includes the file's content.
+            JsonLocation location = e.getLocation();
+            throw documentError(rule, where, path, "is not valid YAML or JSON" + (location == null
+                    ? " (" + e.getOriginalMessage() + ")"
+                    : " (line " + location.getLineNr() + ", column " + location.getColumnNr() + ")"));
+        }
+        if (document.isMissingNode() || document.isNull()) {
+            throw documentError(rule, where, path, "is empty");
+        }
+        return document;
+    }
+
+    private static final String BYTE_ORDER_MARK = "\uFEFF";
+    private static final String OUTSIDE = "is outside the ruleset's directory and the working directory";
+
+    private static void requireInside(Path file, List<Path> directories, String rule, String where,
+            String path) {
+        if (directories.stream().noneMatch(file::startsWith)) {
+            throw documentError(rule, where, path, OUTSIDE);
+        }
+    }
+
+    private static RulesetParseException documentError(String rule, String where, String path,
+            String reason) {
+        return new RulesetParseException("Rule '" + rule + "', " + where + ": " + DOCUMENT_KEY + " '"
+                + path + "' " + reason);
+    }
+
+    /** Resolves the {@code ..} and {@code .} segments of a classpath resource path. */
+    private static String classpathResource(String path) {
+        Deque<String> segments = new ArrayDeque<>();
+        for (String segment : path.split("/")) {
+            if (segment.equals("..")) {
+                segments.pollLast();
+            } else if (!segment.isEmpty() && !segment.equals(".")) {
+                segments.addLast(segment);
+            }
+        }
+        return "/" + String.join("/", segments);
     }
 
     private List<RulesetOverride> parseOverrides(JsonNode node) {

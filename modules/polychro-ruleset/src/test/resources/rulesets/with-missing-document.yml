@@ -1,0 +1,9 @@
+# Test-only stub of a bundled ruleset whose $document names a file that is not on the
+# classpath. RulesetDocumentOptionsTest checks the error (naftiko/polychro#258).
+rules:
+  missing-check:
+    given: $
+    then:
+      function: enumeration
+      functionOptions:
+        values: { $document: no-such-file.yml }
