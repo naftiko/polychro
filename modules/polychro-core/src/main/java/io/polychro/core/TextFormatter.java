@@ -31,6 +31,9 @@ public class TextFormatter implements DiagnosticFormatter {
 
         StringBuilder sb = new StringBuilder();
         for (Diagnostic d : diagnostics) {
+            if (d.file() != null) {
+                sb.append(d.file()).append(": ");
+            }
             sb.append(formatSeverity(d.severity()));
             if (d.path() != null) {
                 sb.append(" at ").append(d.path());
