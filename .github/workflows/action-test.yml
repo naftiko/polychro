@@ -1,0 +1,111 @@
+name: Action Test
+
+# Runs this repository's own action.yml (uses: ./) against real files on every runner OS, and the
+# unit tests of its lint script, so that the action is tested like any other code
+# (naftiko/polychro#183).
+on:
+  pull_request:
+    paths:
+      - 'action.yml'
+      - 'scripts/action/**'
+      - 'scripts/install.sh'
+      - 'scripts/install.ps1'
+      - '.github/action-test/**'
+      - '.github/workflows/action-test.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'action.yml'
+      - 'scripts/action/**'
+      - 'scripts/install.sh'
+      - 'scripts/install.ps1'
+      - '.github/action-test/**'
+      - '.github/workflows/action-test.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint-script:
+    name: Lint script unit tests on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Run the unit tests
+        shell: bash
+        run: |
+          python=$(command -v python3 || command -v python)
+          "$python" -m unittest discover -s scripts/action -p "test_*.py" -v
+
+  action:
+    name: Action on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Lint files that match the schema
+        id: clean
+        uses: ./
+        with:
+          files: '.github/action-test/ok/**/*.{yml,yaml}'
+          schema: .github/action-test/schema.json
+          format: json
+
+      - name: Lint a file that breaks the schema (json)
+        id: broken-json
+        continue-on-error: true
+        uses: ./
+        with:
+          files: .github/action-test/bad/*.yml
+          schema: .github/action-test/schema.json
+          format: json
+
+      - name: Lint a file that breaks the schema (text)
+        id: broken-text
+        continue-on-error: true
+        uses: ./
+        with:
+          files: .github/action-test/bad/*.yml
+          schema: .github/action-test/schema.json
+          format: text
+
+      - name: Lint a pattern that matches nothing
+        id: no-match
+        continue-on-error: true
+        uses: ./
+        with:
+          files: .github/action-test/none/*.yml
+          format: json
+
+      - name: Check the outcomes
+        shell: bash
+        env:
+          CLEAN: ${{ steps.clean.outcome }}/${{ steps.clean.outputs.exit-code }}
+          CLEAN_FILES: ${{ steps.clean.outputs.file-count }}
+          BROKEN_JSON: ${{ steps.broken-json.outcome }}/${{ steps.broken-json.outputs.exit-code }}
+          BROKEN_TEXT: ${{ steps.broken-text.outcome }}/${{ steps.broken-text.outputs.exit-code }}
+          NO_MATCH: ${{ steps.no-match.outcome }}/${{ steps.no-match.outputs.exit-code }}
+        run: |
+          failed=0
+          check() { if [ "$2" = "$3" ]; then echo "ok   $1: $2"; else echo "FAIL $1: $2, expected $3"; failed=1; fi; }
+          check clean "$CLEAN" success/0
+          check broken-json "$BROKEN_JSON" failure/1
+          check broken-text "$BROKEN_TEXT" failure/1
+          check no-match "$NO_MATCH" failure/2
+          # The clean run linted all three files: the root one, the .yaml one in a subfolder and
+          # the one with a space in its name.
+          check clean-files "$CLEAN_FILES" 3
+          exit $failed
