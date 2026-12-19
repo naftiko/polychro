@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class HtmlAccessibilityRulesTest {
@@ -32,6 +33,15 @@ class HtmlAccessibilityRulesTest {
     void shouldFlagImgWithoutAlt() {
         List<Diagnostic> diags = diagnose("<img src=\"x.png\">");
         assertTrue(diags.stream().anyMatch(d -> "html-img-missing-alt".equals(d.code())));
+    }
+
+    @Test
+    void shouldReportA0BasedRangeForTheImgWithoutAlt() {
+        // jsoup positions are 1-based: the <img> spans 2:3 to 2:14 (exclusive), so 1:2 to 1:13.
+        List<Diagnostic> diags = diagnose("<p>\n  <img src=x>\n</p>");
+        Diagnostic d = diags.stream().filter(x -> "html-img-missing-alt".equals(x.code()))
+                .findFirst().orElseThrow();
+        assertEquals(new io.polychro.spi.SourceRange(1, 2, 1, 13), d.range());
     }
 
     @Test

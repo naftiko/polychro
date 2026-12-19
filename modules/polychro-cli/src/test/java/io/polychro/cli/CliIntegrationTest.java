@@ -173,6 +173,34 @@ class CliIntegrationTest {
         assertEquals("$.info.version", location.at("/logicalLocations/0/fullyQualifiedName").asText());
     }
 
+    // ── Regression test for issue #266 ──────────────────────────────────────
+
+    @Test
+    void lintWithSarifFormatShouldGive1BasedRegionsAndJsonFormat0BasedRanges() throws Exception {
+        Path ruleset = governanceRulesetPath();
+        // version is on line 3 of the file.
+        Path file = createFile("bad-capability.yml",
+                "info:\n  name: my-capability\n  version: not-semver\n");
+
+        ExecutionResult sarif = run("lint", "--format", "sarif", "--ruleset", ruleset.toString(),
+                file.toString());
+        ExecutionResult json = run("lint", "--format", "json", "--ruleset", ruleset.toString(),
+                file.toString());
+
+        JsonNode region = null;
+        for (JsonNode r : new ObjectMapper().readTree(sarif.stdout()).at("/runs/0/results")) {
+            if ("capability-version-format".equals(r.path("ruleId").asText())) {
+                region = r.at("/locations/0/physicalLocation/region");
+            }
+        }
+        assertNotNull(region, () -> "Expected capability-version-format in: " + sarif.stdout());
+        assertEquals(3, region.path("startLine").asInt(), sarif::stdout);
+        JsonNode diagnostic = findDiagnostic(new ObjectMapper().readTree(json.stdout()),
+                "capability-version-format");
+        assertNotNull(diagnostic, json::stdout);
+        assertEquals(2, diagnostic.at("/range/startLine").asInt(), json::stdout);
+    }
+
     @Test
     void lintWithRulesetAndSchemaShouldNotCrash() throws Exception {
         // Second half of issue #20: passing both --schema and --ruleset must not

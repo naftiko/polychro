@@ -110,18 +110,31 @@ class SarifFormatterTest {
     }
 
     @Test
-    void formatShouldIncludeTheRangeAsTheRegionOfTheFile() throws Exception {
+    void formatShouldIncludeTheRangeAsThe1BasedRegionOfTheFile() throws Exception {
         SourceRange range = new SourceRange(10, 5, 12, 20);
         Diagnostic d = new Diagnostic(Severity.ERROR, "r1", "msg", null, range).withFile("api.yml");
         String result = formatter.format(List.of(d));
         JsonNode sarif = mapper.readTree(result);
         JsonNode location = sarif.get("runs").get(0).get("results").get(0).get("locations").get(0);
         JsonNode region = location.get("physicalLocation").get("region");
-        assertEquals(10, region.get("startLine").asInt());
-        assertEquals(5, region.get("startColumn").asInt());
-        assertEquals(12, region.get("endLine").asInt());
-        assertEquals(20, region.get("endColumn").asInt());
+        assertEquals(11, region.get("startLine").asInt());
+        assertEquals(6, region.get("startColumn").asInt());
+        assertEquals(13, region.get("endLine").asInt());
+        assertEquals(21, region.get("endColumn").asInt());
         assertFalse(location.has("logicalLocations"));
+    }
+
+    @Test
+    void formatShouldWriteARangeOnTheFirstLineAsSarifLine1() throws Exception {
+        // Issue #266: SARIF requires startLine >= 1; a 0-based range on the first line gave 0.
+        Diagnostic d = new Diagnostic(Severity.ERROR, "type", "msg", "$.name", new SourceRange(0, 6, 0, 8))
+                .withFile("bad.yml");
+        JsonNode region = mapper.readTree(formatter.format(List.of(d)))
+                .at("/runs/0/results/0/locations/0/physicalLocation/region");
+        assertEquals(1, region.get("startLine").asInt());
+        assertEquals(7, region.get("startColumn").asInt());
+        assertEquals(1, region.get("endLine").asInt());
+        assertEquals(9, region.get("endColumn").asInt());
     }
 
     @Test

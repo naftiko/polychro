@@ -67,7 +67,7 @@ class HtmlCoverageEdgeCasesTest {
     void projectorAndCheckersShouldFallBackWhenSourceRangesAreUntracked() {
         // Jsoup.parse(...) without a configured tracking parser leaves every
         // Range with isTracked() == false, exercising the fallback in:
-        //   - HtmlProjector#rangeFor   (returns SourceRange(1,1,1,1))
+        //   - HtmlProjector#rangeFor   (returns SourceRange(0,0,0,0))
         //   - HtmlProjector#precisionFor (returns PRECISION_APPROXIMATE)
         //   - each HtmlAccessibility/Security/Structure/AssetLink checker's
         //     own rangeFor fallback.

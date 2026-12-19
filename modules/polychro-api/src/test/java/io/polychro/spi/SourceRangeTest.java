@@ -57,4 +57,14 @@ class SourceRangeTest {
         assertEquals(Integer.MAX_VALUE, range.startLine());
         assertEquals(Integer.MAX_VALUE, range.endColumn());
     }
+
+    @Test
+    void fromOneBasedShouldSubtractOneOnEachAxis() {
+        assertEquals(new SourceRange(2, 6, 4, 0), SourceRange.fromOneBased(3, 7, 5, 1));
+    }
+
+    @Test
+    void fromOneBasedShouldGiveZeroForAPositionBelowOne() {
+        assertEquals(new SourceRange(0, 0, 0, 0), SourceRange.fromOneBased(0, -1, 1, 0));
+    }
 }

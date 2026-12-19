@@ -36,7 +36,9 @@ class DiagnosticMapper {
         String message = buildMessage(result);
         SourceRange range = null;
         if (result.startLine() > 0) {
-            range = new SourceRange(result.startLine(), 1, result.endLine(), 1);
+            // file_line_range is 1-based and inclusive. The range ends at the start of the last line, so
+            // that viewers that show the end line as written (GitHub Code Scanning) show Checkov's.
+            range = SourceRange.fromOneBased(result.startLine(), 1, result.endLine(), 1);
         }
         return new Diagnostic(severity, result.checkId(), message, result.filePath(), range);
     }

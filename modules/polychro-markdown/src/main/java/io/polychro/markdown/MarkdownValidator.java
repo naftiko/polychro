@@ -98,7 +98,7 @@ class MarkdownValidator implements Validator {
         if (frontmatter.hasError()) {
             diagnostics.add(new Diagnostic(Severity.ERROR, "frontmatter-parse-error",
                     frontmatter.errorMessage(), null,
-                    new SourceRange(1, 1, 1, 1)));
+                    new SourceRange(0, 0, 0, 0)));
         }
 
         Document projected = projector.project(parsed, doc.sourcePath());
@@ -278,7 +278,7 @@ class MarkdownValidator implements Validator {
                 diagnostics.add(new Diagnostic(Severity.WARN, "line-too-long",
                         "Line exceeds " + lineLength + " characters (found " + line.length() + ")",
                         null,
-                        new SourceRange(i + 1, lineLength + 1, i + 1, line.length())));
+                        new SourceRange(i, lineLength, i, line.length())));
             }
         }
     }
@@ -308,7 +308,7 @@ class MarkdownValidator implements Validator {
                 diagnostics.add(new Diagnostic(Severity.INFO, "trailing-whitespace",
                         "Trailing whitespace",
                         null,
-                        new SourceRange(i + 1, line.length(), i + 1, line.length())));
+                        new SourceRange(i, line.length() - 1, i, line.length())));
             }
         }
     }
@@ -324,7 +324,7 @@ class MarkdownValidator implements Validator {
                 diagnostics.add(new Diagnostic(Severity.INFO, "no-blank-line-before-heading",
                         "Missing blank line before heading",
                         null,
-                        new SourceRange(i + 1, 1, i + 1, 1)));
+                        new SourceRange(i, 0, i, 0)));
             }
         }
     }
@@ -539,7 +539,7 @@ class MarkdownValidator implements Validator {
 
     SourceRange rangeFor(Document projected, String path) {
         SourceRange range = projected.sourceMap().resolve(path);
-        return range != null ? range : new SourceRange(1, 1, 1, 1);
+        return range != null ? range : new SourceRange(0, 0, 0, 0);
     }
 
     record LinkInfo(String target, int line) {}
