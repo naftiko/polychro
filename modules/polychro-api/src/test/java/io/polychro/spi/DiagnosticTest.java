@@ -122,4 +122,23 @@ class DiagnosticTest {
         Diagnostic b = new Diagnostic(Severity.WARN, "r1", "msg", "$.x", null);
         assertNotEquals(a, b);
     }
+
+    @Test
+    void constructionWithoutFileShouldLeaveTheFileNull() {
+        assertNull(new Diagnostic(Severity.ERROR, "r1", "msg", "$.x", null).file());
+    }
+
+    @Test
+    void withFileShouldCopyEveryFieldAndSetTheFile() {
+        SourceRange range = new SourceRange(0, 1, 0, 5);
+        Diagnostic d = new Diagnostic(Severity.WARN, "r1", "msg", "$.x", range);
+        assertEquals(new Diagnostic(Severity.WARN, "r1", "msg", "$.x", range, "a.yml"), d.withFile("a.yml"));
+        assertNull(d.file());
+    }
+
+    @Test
+    void equalsShouldTellApartTheSameDiagnosticInTwoFiles() {
+        Diagnostic d = new Diagnostic(Severity.ERROR, "r1", "msg", "$.x", null);
+        assertNotEquals(d.withFile("a.yml"), d.withFile("b.yml"));
+    }
 }

@@ -45,6 +45,9 @@ public class AgentFormatter implements DiagnosticFormatter {
                 ObjectNode node = MAPPER.createObjectNode();
                 node.put("severity", mapSeverity(d.severity()));
 
+                if (d.file() != null) {
+                    node.put("file", d.file());
+                }
                 if (d.path() != null) {
                     node.put("path", d.path());
                 }

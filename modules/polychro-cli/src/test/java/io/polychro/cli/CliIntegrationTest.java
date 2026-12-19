@@ -127,6 +127,52 @@ class CliIntegrationTest {
                 () -> "Expected capability-description-present diagnostic in output: " + result.stdout());
     }
 
+    // ── Regression tests for issue #184 ─────────────────────────────────────
+
+    @Test
+    void lintWithJsonFormatShouldNameTheFileOfEachResultWhenTwoFilesHaveTheSameProblem()
+            throws Exception {
+        Path ruleset = governanceRulesetPath();
+        Path first = createFile("first.yml", "info:\n  name: a\n  version: not-semver\n");
+        Path second = createFile("second.yml", "info:\n  name: b\n  version: not-semver\n");
+
+        ExecutionResult result = run("lint", "--format", "json", "--ruleset", ruleset.toString(),
+                first.toString(), second.toString());
+
+        JsonNode diagnostics = new ObjectMapper().readTree(result.stdout());
+        java.util.Set<String> files = new java.util.HashSet<>();
+        for (JsonNode d : diagnostics) {
+            if ("capability-version-format".equals(d.path("code").asText())) {
+                files.add(d.path("file").asText());
+            }
+        }
+        assertEquals(java.util.Set.of(first.toString(), second.toString()), files,
+                () -> "Expected one capability-version-format result per file: " + result.stdout());
+    }
+
+    @Test
+    void lintWithSarifFormatShouldPutTheFileInTheArtifactUriAndThePathInALogicalLocation()
+            throws Exception {
+        Path ruleset = governanceRulesetPath();
+        Path file = createFile("bad-capability.yml",
+                "info:\n  name: my-capability\n  version: not-semver\n");
+
+        ExecutionResult result = run("lint", "--format", "sarif", "--ruleset", ruleset.toString(),
+                file.toString());
+
+        JsonNode sarifResult = null;
+        for (JsonNode r : new ObjectMapper().readTree(result.stdout()).at("/runs/0/results")) {
+            if ("capability-version-format".equals(r.path("ruleId").asText())) {
+                sarifResult = r;
+            }
+        }
+        assertNotNull(sarifResult, () -> "Expected capability-version-format in: " + result.stdout());
+        JsonNode location = sarifResult.at("/locations/0");
+        assertEquals(file.toUri().getPath(),
+                java.net.URI.create(location.at("/physicalLocation/artifactLocation/uri").asText()).getPath());
+        assertEquals("$.info.version", location.at("/logicalLocations/0/fullyQualifiedName").asText());
+    }
+
     @Test
     void lintWithRulesetAndSchemaShouldNotCrash() throws Exception {
         // Second half of issue #20: passing both --schema and --ruleset must not

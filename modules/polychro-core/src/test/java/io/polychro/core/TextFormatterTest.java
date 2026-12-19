@@ -80,4 +80,13 @@ class TextFormatterTest {
         String result = formatter.format(List.of(d));
         assertTrue(result.contains("ERROR at $.x [my-rule]: broken"));
     }
+
+    @Test
+    void formatShouldPrefixEachLineWithItsFileWhenTheDiagnosticNamesOne() {
+        Diagnostic first = new Diagnostic(Severity.WARN, "r", "same", "$.x", null).withFile("a.yml");
+        Diagnostic second = new Diagnostic(Severity.WARN, "r", "same", "$.x", null).withFile("b.yml");
+        String result = formatter.format(List.of(first, second));
+        assertTrue(result.contains("a.yml: WARN at $.x [r]: same\n"), result);
+        assertTrue(result.contains("b.yml: WARN at $.x [r]: same\n"), result);
+    }
 }
