@@ -21,6 +21,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -54,6 +55,9 @@ class RulesetComposer {
 
     private static final String SPECTRAL_PREFIX = "spectral:";
     private static final String POLYCHRO_PREFIX = "polychro:";
+
+    /** Separates a function name from the ruleset that qualifies it; refused in declared names. */
+    static final String QUALIFIER = "@";
 
     private final RulesetParser parser;
 
@@ -102,6 +106,16 @@ class RulesetComposer {
         }
 
         Map<String, Rule> mergedRules = new LinkedHashMap<>();
+        // Custom functions of every extended ruleset are kept (naftiko/polychro#257). Each Function
+        // carries the source read from its own ruleset's functionsDir. A parent's function whose
+        // name is taken by a different function of an earlier parent, or by a built-in, is kept
+        // as `name@ref` (the extends reference as written), and that parent's rules are pointed
+        // at it: each inherited rule runs its own ruleset's function. A function the child
+        // declares replaces every ancestor's function of the same name, qualified or not, as a
+        // child rule replaces a parent rule. A rule the child redefines, or an `overrides` rule,
+        // calls a name as the composed ruleset holds it: the first parent's function of that
+        // name, or the built-in, not a qualified one.
+        Map<String, Function> mergedFunctions = new LinkedHashMap<>();
 
         for (String ref : ruleset.extendsRefs()) {
             boolean bundled = isBundledRef(ref);
@@ -148,7 +162,21 @@ class RulesetComposer {
                 parentRules = applyExtendsSeverity(parentRules, severity);
             }
 
-            mergedRules.putAll(parentRules);
+            Map<String, String> renames = mergeParentFunctions(composedParent.functions(), ref,
+                    mergedFunctions);
+            mergedRules.putAll(renameFunctions(parentRules, renames));
+        }
+        for (Function function : ruleset.functions()) {
+            String name = function.functionName();
+            mergedFunctions.put(name, function);
+            Map<String, String> unqualify = new LinkedHashMap<>();
+            for (String qualified : List.copyOf(mergedFunctions.keySet())) {
+                if (qualified.startsWith(name + QUALIFIER)) {
+                    mergedFunctions.remove(qualified);
+                    unqualify.put(qualified, name);
+                }
+            }
+            mergedRules = renameFunctions(mergedRules, unqualify);
         }
 
         // Child rules override parent rules by name
@@ -171,10 +199,69 @@ class RulesetComposer {
                 ruleset.aliases(),
                 ruleset.overrides(),
                 ruleset.formats(),
-                ruleset.functions(),
+                List.copyOf(mergedFunctions.values()),
                 mergedRules,
                 ruleset.documentationUrl()
         );
+    }
+
+    /**
+     * Adds a parent's functions to {@code merged}. A function of a name not yet taken is added as
+     * is, and one identical to the function already under its name (the same ruleset reached
+     * twice) is not added again. A function whose name is taken by a different function, or by
+     * a built-in, is added under {@code name@ref} instead, with {@code #2}, {@code #3}... after
+     * it if two parents written alike still collide.
+     *
+     * @return the renames to apply to that parent's rules, from plain to qualified name
+     */
+    private static Map<String, String> mergeParentFunctions(List<Function> functions, String ref,
+            Map<String, Function> merged) {
+        Map<String, String> renames = new LinkedHashMap<>();
+        for (Function function : functions) {
+            String name = function.functionName();
+            Function existing = merged.get(name);
+            if (existing != null && sameFunction(existing, function)) {
+                continue;
+            }
+            if (existing == null && BuiltinFunctions.get(name).isEmpty()) {
+                merged.put(name, function);
+                continue;
+            }
+            String base = name + QUALIFIER + ref;
+            String qualified = base;
+            for (int n = 2; merged.containsKey(qualified)
+                    && !sameFunction(merged.get(qualified), function); n++) {
+                qualified = base + "#" + n;
+            }
+            merged.put(qualified, new Function(function.filename(), qualified, function.sourceCode()));
+            renames.put(name, qualified);
+        }
+        return renames;
+    }
+
+    private static boolean sameFunction(Function a, Function b) {
+        return Objects.equals(a.sourceCode(), b.sourceCode()) && Objects.equals(a.filename(), b.filename());
+    }
+
+    /** Points the actions of {@code rules} that call a renamed function at its new name. */
+    private static Map<String, Rule> renameFunctions(Map<String, Rule> rules, Map<String, String> renames) {
+        if (renames.isEmpty()) {
+            return rules;
+        }
+        Map<String, Rule> result = new LinkedHashMap<>();
+        for (Map.Entry<String, Rule> entry : rules.entrySet()) {
+            Rule rule = entry.getValue();
+            List<RuleAction> actions = new ArrayList<>(rule.then().size());
+            for (RuleAction action : rule.then()) {
+                String renamed = renames.get(action.functionName());
+                actions.add(renamed == null ? action
+                        : new RuleAction(action.field(), renamed, action.functionOptions()));
+            }
+            result.put(entry.getKey(), new Rule(rule.name(), rule.message(), rule.description(),
+                    rule.severity(), rule.recommended(), rule.formats(), rule.documentationUrl(),
+                    rule.given(), actions));
+        }
+        return result;
     }
 
     private Ruleset loadParent(String ref, Path baseDir) {

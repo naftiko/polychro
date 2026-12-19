@@ -1,0 +1,11 @@
+# Test-only stub of a bundled ruleset that declares a custom function, reached through
+# `extends: [polychro:with-functions]`. RulesetComposerFunctionsTest checks that the function
+# travels with the bundled ruleset's rules into the extending ruleset (naftiko/polychro#257).
+functionsDir: functions-stub
+functions:
+  - stub-check
+rules:
+  stub-rule:
+    given: $
+    then:
+      function: stub-check
