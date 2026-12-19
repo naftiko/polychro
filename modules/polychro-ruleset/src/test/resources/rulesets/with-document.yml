@@ -1,0 +1,10 @@
+# Test-only stub of a bundled ruleset whose rule reads an option from a file next to it,
+# reached through `extends: [polychro:with-document]`. RulesetDocumentOptionsTest checks that
+# the file is read from the classpath (naftiko/polychro#258).
+rules:
+  bundled-check:
+    given: $
+    then:
+      function: enumeration
+      functionOptions:
+        values: { $document: ../rulesets/./with-document-values.yml }
