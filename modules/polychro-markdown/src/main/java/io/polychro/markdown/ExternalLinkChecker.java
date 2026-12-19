@@ -105,7 +105,7 @@ class ExternalLinkChecker {
         if (failureCache.containsKey(url)) {
             Diagnostic cached = failureCache.get(url);
             return new Diagnostic(cached.severity(), cached.code(), cached.message(),
-                    cached.path(), new SourceRange(line, 1, line, 1));
+                    cached.path(), new SourceRange(line, 0, line, 0));
         }
 
         // Rate limiting
@@ -136,7 +136,7 @@ class ExternalLinkChecker {
             Diagnostic diag = new Diagnostic(Severity.WARN, "broken-external-link",
                     "External link returned HTTP " + status + ": " + url,
                     null,
-                    new SourceRange(line, 1, line, 1));
+                    new SourceRange(line, 0, line, 0));
             failureCache.put(url, diag);
             return diag;
 
@@ -144,7 +144,7 @@ class ExternalLinkChecker {
             Diagnostic diag = new Diagnostic(Severity.WARN, "broken-external-link",
                     "External link unreachable: " + url + " (" + e.getMessage() + ")",
                     null,
-                    new SourceRange(line, 1, line, 1));
+                    new SourceRange(line, 0, line, 0));
             failureCache.put(url, diag);
             return diag;
         } catch (InterruptedException e) {
@@ -153,12 +153,12 @@ class ExternalLinkChecker {
             return new Diagnostic(Severity.INFO, "unreachable-external-link",
                     "External link check interrupted: " + url,
                     null,
-                    new SourceRange(line, 1, line, 1));
+                    new SourceRange(line, 0, line, 0));
         } catch (IllegalArgumentException e) {
             Diagnostic diag = new Diagnostic(Severity.WARN, "broken-external-link",
                     "Invalid URL: " + url,
                     null,
-                    new SourceRange(line, 1, line, 1));
+                    new SourceRange(line, 0, line, 0));
             failureCache.put(url, diag);
             return diag;
         }
@@ -188,7 +188,7 @@ class ExternalLinkChecker {
             Diagnostic diag = new Diagnostic(Severity.WARN, "broken-external-link",
                     "External link returned HTTP " + status + ": " + url,
                     null,
-                    new SourceRange(line, 1, line, 1));
+                    new SourceRange(line, 0, line, 0));
             failureCache.put(url, diag);
             return diag;
 
@@ -196,7 +196,7 @@ class ExternalLinkChecker {
             Diagnostic diag = new Diagnostic(Severity.WARN, "broken-external-link",
                     "External link unreachable: " + url + " (" + e.getMessage() + ")",
                     null,
-                    new SourceRange(line, 1, line, 1));
+                    new SourceRange(line, 0, line, 0));
             failureCache.put(url, diag);
             return diag;
         } catch (InterruptedException e) {
@@ -205,7 +205,7 @@ class ExternalLinkChecker {
             return new Diagnostic(Severity.INFO, "unreachable-external-link",
                     "External link check interrupted: " + url,
                     null,
-                    new SourceRange(line, 1, line, 1));
+                    new SourceRange(line, 0, line, 0));
         }
     }
 

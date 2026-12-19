@@ -112,13 +112,13 @@ class HtmlStructureChecker {
                     "html-missing-lang",
                     "Document profile requires lang attribute on <html>",
                     "$.document.lang",
-                    new SourceRange(1, 1, 1, 1)));
+                    new SourceRange(0, 0, 0, 0)));
             diagnostics.add(new Diagnostic(
                     Severity.WARN,
                     "html-missing-title",
                     "Document profile requires a non-empty <title>",
                     "$.document.title",
-                    new SourceRange(1, 1, 1, 1)));
+                    new SourceRange(0, 0, 0, 0)));
             return;
         }
         if (html.attr("lang").isEmpty()) {
@@ -143,9 +143,9 @@ class HtmlStructureChecker {
     private SourceRange rangeFor(Element el) {
         org.jsoup.nodes.Range range = el.sourceRange();
         if (range.isTracked()) {
-            return new SourceRange(range.start().lineNumber(), range.start().columnNumber(),
+            return SourceRange.fromOneBased(range.start().lineNumber(), range.start().columnNumber(),
                     range.end().lineNumber(), range.end().columnNumber());
         }
-        return new SourceRange(1, 1, 1, 1);
+        return new SourceRange(0, 0, 0, 0);
     }
 }

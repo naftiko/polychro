@@ -81,7 +81,10 @@ class MarkdownValidatorTest {
     void validateShouldReportTrailingWhitespace() {
         String content = "# Title\n\nLine with trailing space \n";
         List<Diagnostic> result = validator.validate(doc(content));
-        assertTrue(result.stream().anyMatch(d -> d.code().equals("trailing-whitespace")));
+        Diagnostic d = result.stream().filter(x -> x.code().equals("trailing-whitespace"))
+                .findFirst().orElseThrow();
+        // The 25-character third line ends with the space: 0-based 2:24 to 2:25.
+        assertEquals(new io.polychro.spi.SourceRange(2, 24, 2, 25), d.range());
     }
 
     @Test
@@ -109,7 +112,10 @@ class MarkdownValidatorTest {
     void validateShouldReportMissingBlankLineBeforeHeading() {
         String content = "# Title\nSome text\n## Section\n";
         List<Diagnostic> result = validator.validate(doc(content));
-        assertTrue(result.stream().anyMatch(d -> d.code().equals("no-blank-line-before-heading")));
+        Diagnostic d = result.stream().filter(x -> x.code().equals("no-blank-line-before-heading"))
+                .findFirst().orElseThrow();
+        // The heading is on the third line: 0-based line 2.
+        assertEquals(new io.polychro.spi.SourceRange(2, 0, 2, 0), d.range());
     }
 
     @Test

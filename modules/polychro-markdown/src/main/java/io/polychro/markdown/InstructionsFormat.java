@@ -38,13 +38,13 @@ class InstructionsFormat implements MarkdownFormat {
         if (!data.has("applyTo")) {
             diagnostics.add(new Diagnostic(Severity.WARN, "instructions-missing-applyto",
                     ".instructions.md frontmatter should include 'applyTo' pattern",
-                    null, new SourceRange(1, 1, 1, 1)));
+                    null, new SourceRange(0, 0, 0, 0)));
         } else {
             JsonNode applyTo = data.get("applyTo");
             if (applyTo.isTextual() && applyTo.asText().isBlank()) {
                 diagnostics.add(new Diagnostic(Severity.ERROR, "instructions-empty-applyto",
                         "'applyTo' must not be empty",
-                        null, new SourceRange(1, 1, 1, 1)));
+                        null, new SourceRange(0, 0, 0, 0)));
             }
         }
     }

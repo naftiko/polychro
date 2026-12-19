@@ -114,8 +114,8 @@ class CheckovDiagnosticMappingTest {
 
         Diagnostic diag = mapper.toDiagnostic(result);
         assertNotNull(diag.range());
-        assertEquals(3, diag.range().startLine());
-        assertEquals(7, diag.range().endLine());
+        // Checkov lines are 1-based; a SourceRange is 0-based, so lines 3 to 7 become 2 to 6.
+        assertEquals(new io.polychro.spi.SourceRange(2, 0, 6, 0), diag.range());
     }
 
     @Test

@@ -51,14 +51,14 @@ class JsonStructureDiagnosticMappingTest {
     }
 
     @Test
-    void mapLocationShouldReturnSourceRangeForKnownLocation() {
+    void mapLocationShouldReturnA0BasedSourceRangeForA1BasedKnownLocation() {
         JsonLocation loc = new JsonLocation(10, 5);
         SourceRange range = JsonStructureValidator.mapLocation(loc);
         assertNotNull(range);
-        assertEquals(10, range.startLine());
-        assertEquals(5, range.startColumn());
-        assertEquals(10, range.endLine());
-        assertEquals(5, range.endColumn());
+        assertEquals(9, range.startLine());
+        assertEquals(4, range.startColumn());
+        assertEquals(9, range.endLine());
+        assertEquals(4, range.endColumn());
     }
 
     @Test
@@ -78,8 +78,8 @@ class JsonStructureDiagnosticMappingTest {
         assertEquals("Something went wrong", d.message());
         assertEquals("/path/to/field", d.path());
         assertNotNull(d.range());
-        assertEquals(3, d.range().startLine());
-        assertEquals(7, d.range().startColumn());
+        assertEquals(2, d.range().startLine());
+        assertEquals(6, d.range().startColumn());
     }
 
     @Test

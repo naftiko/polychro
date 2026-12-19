@@ -36,7 +36,7 @@ class AgentsFormat implements MarkdownFormat {
         if (frontmatter(doc) != null) {
             diagnostics.add(new Diagnostic(Severity.WARN, "agents-unexpected-frontmatter",
                     "AGENTS.md should not have YAML frontmatter",
-                    null, new SourceRange(1, 1, 1, 1)));
+                    null, new SourceRange(0, 0, 0, 0)));
         }
 
         for (String section : REQUIRED_SECTIONS) {
