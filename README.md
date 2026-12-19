@@ -5,11 +5,13 @@
 [![Trivy](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/naftiko/polychro/badges/main/polychro-trivy.json)](https://github.com/naftiko/polychro/actions/workflows/nightly-quality-gate.yml)
 [![Gitleaks](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/naftiko/polychro/badges/main/polychro-gitleaks.json)](https://github.com/naftiko/polychro/actions/workflows/nightly-quality-gate.yml)
 
-**Polychro** is the open source AI linter for spec-driven development. **It lets your coding agent lint as you build, not hand it off to the one gating your CI pipeline** — in-process, multi-format, and agent-native, rebuilt for the flood of AI-generated specs that legacy OpenAPI-in-CI linters were never built to see. It shifts linting all the way left — out of the CI gate and into the coding agent's inner loop, catching a bad spec at agent speed, before it ever reaches a pull request.
+**Polychro** is the open source **Agentic Spec Linter**, built for spec-driven development. **It lets your coding agent lint as you build, not hand it off to the one gating your CI pipeline** — in-process, multi-format, and agent-native, rebuilt for the flood of AI-generated specs that legacy OpenAPI-in-CI linters were never built to see. It shifts linting all the way left — out of the CI gate and into the coding agent's inner loop, catching a bad spec at agent speed, before it ever reaches a pull request.
 
 <img src="https://naftiko.github.io/docs/images/technology/architecture_linting.png" width="800">
 
 Polychro reads a specification — YAML, JSON, XML, Markdown, or HTML — and tells you what's wrong with it in a single, fast pass: structural mistakes, schema violations, broken conventions, and security anti-patterns. One binary, one config, one diagnostic format — fast enough to sit inside an AI agent's generate-validate-retry loop.
+
+In the Naftiko Fleet, Polychro is also the **Capability Linter**. Embedded in [Ikanos](https://github.com/naftiko/ikanos) and in Naftiko Crafter, it checks every Ikanos Capability Spec as it is written, so a spec-driven workflow, whether Spec-Driven Development or Spec-Driven Integration, starts from a spec you can trust.
 
 ---
 
@@ -38,6 +40,7 @@ See **[Getting Started](https://shipyard.naftiko.io/polychro/1.0.0-beta1/getting
 | **Schema-Model Validation** | Formal document models including **JSON Schema Draft 2020-12** and [JSON Structure](https://json-structure.org/) |
 | **Unified Diagnostics** | All validators produce the same `Diagnostic` format — one pipeline, one output |
 | **Embeddable Java API** | In-process linting for JVM applications — no subprocess, no Node.js |
+| **Capability Linter** | Lints Ikanos **Capability Specs**, embedded in [Ikanos](https://github.com/naftiko/ikanos) and Naftiko Crafter |
 
 For the full feature list see [Features](https://shipyard.naftiko.io/polychro/1.0.0-beta1/features/).
 
