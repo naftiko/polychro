@@ -76,6 +76,13 @@ public class LintCommand implements Runnable {
     Path ruleset;
 
     @CommandLine.Option(
+            names = {"--allow-function-jars"},
+            description = "Let the ruleset load the Java functions of its functionJars. Their code"
+                    + " runs unsandboxed, with your rights: use only rulesets you trust"
+    )
+    boolean allowFunctionJars;
+
+    @CommandLine.Option(
             names = {"--schema", "-s"},
             description = "Path to custom schema file"
     )
@@ -142,13 +149,30 @@ public class LintCommand implements Runnable {
                 err.println("Error: config file not found: " + config);
                 return null;
             }
-            builder.config(config);
+            builder.config(withFlags(LinterConfig.load(config)));
         } else {
             LinterConfig linterConfig = buildConfigFromFlags();
             builder.config(linterConfig);
         }
 
         return builder.build();
+    }
+
+    /**
+     * A config file's settings, with {@code --allow-function-jars} added to its ruleset: a config
+     * file can't allow function jars by itself (see {@link LinterConfig#ALLOW_FUNCTION_JARS}).
+     */
+    LinterConfig withFlags(LinterConfig loaded) {
+        if (!allowFunctionJars || !loaded.validatorConfigs().containsKey("ruleset")) {
+            return loaded;
+        }
+        java.util.Map<String, java.util.Map<String, Object>> configs =
+                new java.util.LinkedHashMap<>(loaded.validatorConfigs());
+        java.util.Map<String, Object> rulesetConfig = new java.util.LinkedHashMap<>(configs.get("ruleset"));
+        rulesetConfig.put(LinterConfig.ALLOW_FUNCTION_JARS, true);
+        configs.put("ruleset", rulesetConfig);
+        return new LinterConfig(loaded.validators(), configs, loaded.failFast(),
+                loaded.defaultSchemaValidator());
     }
 
     LinterConfig buildConfigFromFlags() {
@@ -161,7 +185,12 @@ public class LintCommand implements Runnable {
             // as part of issue #20: the previous 'path' key was silently ignored,
             // so even when the validator factory was on the classpath it would
             // never see a ruleset and would fail with a missing-config error.
-            configMap.put("ruleset", java.util.Map.of("rulesetPath", ruleset.toString()));
+            java.util.Map<String, Object> rulesetConfig = new java.util.LinkedHashMap<>();
+            rulesetConfig.put("rulesetPath", ruleset.toString());
+            if (allowFunctionJars) {
+                rulesetConfig.put(LinterConfig.ALLOW_FUNCTION_JARS, true);
+            }
+            configMap.put("ruleset", rulesetConfig);
         }
         if (schema != null) {
             java.util.Map<String, Object> schemaConfig = java.util.Map.of("schemaPath", schema.toString());

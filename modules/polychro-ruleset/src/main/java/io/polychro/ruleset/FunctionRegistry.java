@@ -14,11 +14,13 @@
 package io.polychro.ruleset;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.ServiceLoader;
+import java.util.Set;
 
 /**
  * Per-ruleset registry resolving a function name to its {@link RuleFunction}.
@@ -49,6 +51,20 @@ class FunctionRegistry {
     }
 
     /**
+     * Build a registry for a ruleset whose {@code functionJars} brought providers of their own.
+     * Their functions come last, so they override a built-in or a classpath function of the same
+     * name, except one the ruleset declares in its own {@code functions}.
+     *
+     * @param functions     the ruleset's custom functions
+     * @param jarProviders  the providers of the ruleset's {@code functionJars} (see {@link FunctionJars})
+     * @return a registry combining built-ins, the classpath's providers and the jars'
+     */
+    static FunctionRegistry withFunctionJars(List<Function> functions,
+            List<FunctionProvider> jarProviders) {
+        return forRuleset(functions, ServiceLoader.load(FunctionProvider.class), jarProviders);
+    }
+
+    /**
      * Build a registry for a ruleset from the given providers. Built-in providers
      * ({@link FunctionProvider#isBuiltin()}) are added first, so a custom function of the same
      * name wins over a built-in whatever order the providers come in.
@@ -58,6 +74,11 @@ class FunctionRegistry {
      * @return a registry combining built-ins with the ruleset's custom functions
      */
     static FunctionRegistry forRuleset(List<Function> functions, Iterable<FunctionProvider> providers) {
+        return forRuleset(functions, providers, List.of());
+    }
+
+    private static FunctionRegistry forRuleset(List<Function> functions,
+            Iterable<FunctionProvider> providers, List<FunctionProvider> jarProviders) {
         List<Function> declared = functions != null ? functions : List.of();
         Map<String, RuleFunction> resolved = new LinkedHashMap<>();
         for (String name : BuiltinFunctions.names()) {
@@ -74,6 +95,17 @@ class FunctionRegistry {
         }
         for (FunctionProvider provider : custom) {
             add(resolved, provider, declared);
+        }
+        // A function the ruleset declares itself keeps its name: a jar, which may come from a
+        // ruleset it extends, doesn't replace it
+        Set<String> declaredNames = new HashSet<>();
+        declared.forEach(function -> declaredNames.add(function.functionName()));
+        for (FunctionProvider provider : jarProviders) {
+            for (RuleFunction function : provider.functions(declared)) {
+                if (!declaredNames.contains(function.name())) {
+                    resolved.put(function.name(), function);
+                }
+            }
         }
         return new FunctionRegistry(resolved);
     }

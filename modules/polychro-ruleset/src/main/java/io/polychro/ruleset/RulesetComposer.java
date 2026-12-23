@@ -105,6 +105,8 @@ class RulesetComposer {
         // Inherited rules still call their ruleset's custom functions, so the parents' functions
         // are kept too; a child's function overrides a parent's of the same name, as its rules do.
         Map<String, Function> mergedFunctions = new LinkedHashMap<>();
+        // The jars of every ruleset extended, so their functions back the rules inherited
+        Set<Path> functionJars = new LinkedHashSet<>();
 
         for (String ref : ruleset.extendsRefs()) {
             boolean bundled = isBundledRef(ref);
@@ -153,7 +155,9 @@ class RulesetComposer {
 
             mergedRules.putAll(parentRules);
             composedParent.functions().forEach(fn -> mergedFunctions.put(fn.functionName(), fn));
+            functionJars.addAll(composedParent.functionJars());
         }
+        functionJars.addAll(ruleset.functionJars());
 
         ruleset.functions().forEach(fn -> mergedFunctions.put(fn.functionName(), fn));
 
@@ -179,7 +183,9 @@ class RulesetComposer {
                 ruleset.formats(),
                 List.copyOf(mergedFunctions.values()),
                 mergedRules,
-                ruleset.documentationUrl()
+                ruleset.documentationUrl(),
+                Map.of(),
+                List.copyOf(functionJars)
         );
     }
 

@@ -13,6 +13,7 @@
  */
 package io.polychro.ruleset;
 
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
@@ -42,6 +43,11 @@ import java.util.Map;
  *                              explicit tuple marker touches the inherited rules' enablement.
  *                              Keyed by the literal ref string (as it appears in
  *                              {@link #extendsRefs()}), not by any resolved path.
+ * @param functionJars          absolute paths of the jars whose {@link FunctionProvider}s add Java
+ *                              functions ({@code functionJars:}, resolved like
+ *                              {@code functionsDir}), with those of the rulesets it extends once
+ *                              composed. They load only when the caller allows them (see
+ *                              {@link FunctionJars})
  */
 public record Ruleset(
         List<String> extendsRefs,
@@ -51,7 +57,8 @@ public record Ruleset(
         List<Function> functions,
         Map<String, Rule> rules,
         String documentationUrl,
-        Map<String, String> extendsSeverities
+        Map<String, String> extendsSeverities,
+        List<Path> functionJars
 ) {
     public Ruleset {
         extendsRefs = extendsRefs != null ? List.copyOf(extendsRefs) : List.of();
@@ -61,6 +68,18 @@ public record Ruleset(
         functions = functions != null ? List.copyOf(functions) : List.of();
         rules = rules != null ? Map.copyOf(rules) : Map.of();
         extendsSeverities = extendsSeverities != null ? Map.copyOf(extendsSeverities) : Map.of();
+        functionJars = functionJars != null ? List.copyOf(functionJars) : List.of();
+    }
+
+    /**
+     * Backward-compatible constructor for callers built before {@code functionJars}
+     * (naftiko/polychro#247): equivalent to declaring no jar.
+     */
+    public Ruleset(List<String> extendsRefs, Map<String, String> aliases, List<RulesetOverride> overrides,
+            List<String> formats, List<Function> functions, Map<String, Rule> rules, String documentationUrl,
+            Map<String, String> extendsSeverities) {
+        this(extendsRefs, aliases, overrides, formats, functions, rules, documentationUrl,
+                extendsSeverities, List.of());
     }
 
     /**
@@ -70,6 +89,7 @@ public record Ruleset(
      */
     public Ruleset(List<String> extendsRefs, Map<String, String> aliases, List<RulesetOverride> overrides,
             List<String> formats, List<Function> functions, Map<String, Rule> rules, String documentationUrl) {
-        this(extendsRefs, aliases, overrides, formats, functions, rules, documentationUrl, Map.of());
+        this(extendsRefs, aliases, overrides, formats, functions, rules, documentationUrl, Map.of(),
+                List.of());
     }
 }
