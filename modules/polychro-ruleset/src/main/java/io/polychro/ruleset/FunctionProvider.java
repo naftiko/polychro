@@ -20,6 +20,24 @@ import java.util.ServiceLoader;
 /**
  * SPI for providing custom rule functions.
  * Implementations are discovered via {@link ServiceLoader}.
+ *
+ * <h2>Libraries a Java function shares with Polychro</h2>
+ *
+ * <p>A provider runs on the classpath of the Polychro CLI, so it uses the versions of the libraries
+ * Polychro already ships rather than its own. They are managed in the parent pom
+ * ({@code io.polychro:polychro-parent}):
+ *
+ * <ul>
+ *   <li>Jackson 2 ({@code com.fasterxml.jackson}), the {@link com.fasterxml.jackson.databind.JsonNode}
+ *       a {@link RuleFunction} receives;
+ *   <li>Guava, in its {@code -jre} flavor ({@code guava.version});
+ *   <li>protobuf-java ({@code protobuf.version}), 4.36 or later, as cel-java needs;
+ *   <li>the cel-java compiler, {@code dev.cel:compiler} ({@code cel.version}), the same version
+ *       as Ikanos, which the built-in {@code cel} function of {@code polychro-ruleset-cel} uses.
+ * </ul>
+ *
+ * <p>Declare them with the {@code provided} scope, so the jar of a function does not bring a
+ * second copy.
  */
 public interface FunctionProvider {
 

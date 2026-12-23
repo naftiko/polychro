@@ -48,6 +48,7 @@
         <module>modules/polychro-json-structure</module>
         <module>modules/polychro-ruleset</module>
         <module>modules/polychro-ruleset-polyglot</module>
+        <module>modules/polychro-ruleset-cel</module>
         <module>modules/polychro-rulesets</module>
         <module>modules/polychro-core</module>
         <module>modules/polychro-capability</module>
@@ -96,8 +97,14 @@
         <snakeyaml.version>2.5</snakeyaml.version>
         <bouncycastle.version>1.85</bouncycastle.version>
         <json-smart.version>2.5.2</json-smart.version>
-        <!-- Pinned over swagger-core's 32.1.3-android (via ikanos-spec) for CVE-2026-102554 -->
-        <guava.version>33.7.2-android</guava.version>
+        <!-- Pinned over swagger-core's 32.1.3-android (via ikanos-spec) for CVE-2026-102554.
+             The -jre flavor, as Ikanos pins it: cel-java needs it, both the engine's CEL and
+             polychro-ruleset-cel -->
+        <guava.version>33.7.2-jre</guava.version>
+        <!-- CEL and protobuf-java, as Ikanos pins them (cel.version there): keep the three pins
+             in step with Ikanos on each engine bump. cel-java needs protobuf-java 4.36+ -->
+        <cel.version>0.15.0</cel.version>
+        <protobuf.version>4.36.2</protobuf.version>
         <front.end.maven.plugin.version>1.15.1</front.end.maven.plugin.version>
         <node.version>v20.20.0</node.version>
         <maven.resources.plugin.version>3.5.0</maven.resources.plugin.version>
@@ -267,6 +274,44 @@
                 <groupId>com.google.guava</groupId>
                 <artifactId>guava</artifactId>
                 <version>${guava.version}</version>
+            </dependency>
+            <!-- Every cel-java artifact at one version: the CLI gets the compiler through
+                 polychro-ruleset-cel and the rest through ikanos-engine (dev.cel:cel), and a mix
+                 of two versions on one classpath would break at runtime -->
+            <dependency>
+                <groupId>dev.cel</groupId>
+                <artifactId>cel</artifactId>
+                <version>${cel.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>dev.cel</groupId>
+                <artifactId>common</artifactId>
+                <version>${cel.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>dev.cel</groupId>
+                <artifactId>compiler</artifactId>
+                <version>${cel.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>dev.cel</groupId>
+                <artifactId>protobuf</artifactId>
+                <version>${cel.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>dev.cel</groupId>
+                <artifactId>runtime</artifactId>
+                <version>${cel.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>dev.cel</groupId>
+                <artifactId>v1alpha1</artifactId>
+                <version>${cel.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.google.protobuf</groupId>
+                <artifactId>protobuf-java</artifactId>
+                <version>${protobuf.version}</version>
             </dependency>            
         </dependencies>
     </dependencyManagement>
