@@ -81,6 +81,12 @@
             <artifactId>polychro-ruleset-polyglot</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!-- The built-in cel rule function: a FunctionProvider, not a ValidatorFactory -->
+        <dependency>
+            <groupId>io.polychro</groupId>
+            <artifactId>polychro-ruleset-cel</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <dependency>
             <groupId>io.polychro</groupId>
             <artifactId>polychro-rulesets</artifactId>

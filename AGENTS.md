@@ -68,6 +68,7 @@ tightened wording lives there; this is a working copy so the rules are actually 
 | `polychro-checkov` | Checkov bridge validator |
 | `polychro-ruleset` | Ruleset model and loader |
 | `polychro-ruleset-polyglot` | Polyglot ruleset support |
+| `polychro-ruleset-cel` | The built-in `cel` rule function: parses, and optionally type-checks, CEL expressions with cel-java |
 | `polychro-rulesets` | Built-in rulesets (`ai-safety`, `governance`, `security`) |
 | `polychro-capability` | Naftiko/Ikanos MCP adapter exposing Polychro as an MCP server |
 | `polychro-cli` | Picocli CLI (`lint`, `serve` commands) |
@@ -181,6 +182,10 @@ Restlet 3 and Jackson 3 (`tools.jackson`). Constraints on that classpath:
 - **`json-schema-validator`** — Polychro keeps 1.x; it wins over the 3.x that Ikanos declares
   (see the root pom for the consequence).
 - **OpenTelemetry SDK** — added explicitly (see `polychro-capability/pom.xml`).
+- **CEL, protobuf and Guava** — shared by the engine's CEL and `polychro-ruleset-cel`, and by any
+  Java rule function: every `dev.cel` artifact at `cel.version`, `protobuf.version` (4.36+) and
+  Guava's `-jre` flavor, all matching Ikanos's pins. Move them together on each engine bump. A
+  Java function declares them `provided` (see the `FunctionProvider` Javadoc).
 
 `PolychroCapabilityEngineTest` builds the capability with the real engine and runs a tool
 call, so a classpath conflict fails the build.

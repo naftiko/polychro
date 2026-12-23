@@ -1,0 +1,12 @@
+rules:
+  guards-are-cel:
+    description: Each guard is a boolean CEL expression over the request.
+    message: "{{error}}"
+    severity: error
+    given: $.steps[*].onlyIf
+    then:
+      function: cel
+      functionOptions:
+        variables:
+          request: map
+        resultType: bool

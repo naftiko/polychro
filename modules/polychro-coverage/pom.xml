@@ -101,6 +101,12 @@
             <artifactId>polychro-ruleset-polyglot</artifactId>
             <version>${project.version}</version>
         </dependency> 
+
+        <dependency>
+            <groupId>io.polychro</groupId>
+            <artifactId>polychro-ruleset-cel</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         
         <dependency>
             <groupId>io.polychro</groupId>

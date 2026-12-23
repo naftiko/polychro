@@ -1,0 +1,3 @@
+steps:
+  - onlyIf: request.size > 0
+  - onlyIf: "'admin' in request.roles"
