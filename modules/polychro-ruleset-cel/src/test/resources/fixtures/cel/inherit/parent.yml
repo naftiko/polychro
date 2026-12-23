@@ -1,0 +1,13 @@
+functionsDir: functions
+functions:
+  - cel
+rules:
+  guards-are-cel:
+    description: Checked by the ruleset's own cel script, not the built-in.
+    message: "{{error}}"
+    severity: error
+    given: $.steps[*].onlyIf
+    then:
+      function: cel
+      functionOptions:
+        strict: true

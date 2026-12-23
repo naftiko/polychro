@@ -1,0 +1,5 @@
+functionsDir: functions-parent-dir
+functions:
+  - shared
+  - parentOnly
+rules: {}

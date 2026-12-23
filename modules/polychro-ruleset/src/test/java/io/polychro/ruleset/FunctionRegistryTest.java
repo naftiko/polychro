@@ -13,11 +13,15 @@
  */
 package io.polychro.ruleset;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
 
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -48,6 +52,54 @@ class FunctionRegistryTest {
     void shouldReturnEmptyForUnknownFunction() {
         FunctionRegistry registry = FunctionRegistry.forRuleset(List.of());
         assertFalse(registry.get("nonexistent").isPresent());
+    }
+
+    /** A provider giving one function named {@code shared} that reports {@code message}. */
+    private static FunctionProvider provider(boolean builtin, String message) {
+        return new FunctionProvider() {
+            @Override
+            public boolean isBuiltin() {
+                return builtin;
+            }
+
+            @Override
+            public List<RuleFunction> functions(Path functionsDir, List<String> functionNames) {
+                return List.of(new RuleFunction() {
+                    @Override
+                    public String name() {
+                        return "shared";
+                    }
+
+                    @Override
+                    public List<String> evaluate(JsonNode targetNode, Map<String, Object> options) {
+                        return List.of(message);
+                    }
+                });
+            }
+        };
+    }
+
+    private static List<String> sharedResult(List<FunctionProvider> providers) {
+        return FunctionRegistry.forRuleset(List.of(), providers).get("shared").orElseThrow()
+                .evaluate(null, Map.of());
+    }
+
+    @Test
+    void aCustomFunctionShouldWinOverABuiltInFoundAfterIt() {
+        assertEquals(List.of("custom"),
+                sharedResult(List.of(provider(false, "custom"), provider(true, "built-in"))));
+    }
+
+    @Test
+    void aCustomFunctionShouldWinOverABuiltInFoundBeforeIt() {
+        assertEquals(List.of("custom"),
+                sharedResult(List.of(provider(true, "built-in"), provider(false, "custom"))));
+    }
+
+    @Test
+    void aProviderShouldNotBeBuiltInByDefault() {
+        assertFalse(new FunctionProvider() {
+        }.isBuiltin());
     }
 
     @Test

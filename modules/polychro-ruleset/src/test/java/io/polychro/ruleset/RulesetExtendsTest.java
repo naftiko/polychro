@@ -30,6 +30,18 @@ class RulesetExtendsTest {
     private static final Path EXTENDS_DIR = Path.of("src/test/resources/fixtures/extends").toAbsolutePath();
 
     @Test
+    void aChildShouldKeepItsParentsFunctionsAndOverrideOnesOfTheSameName() {
+        Path child = EXTENDS_DIR.resolve("functions-child.yml");
+        Ruleset composed = new RulesetComposer(new RulesetParser()).compose(
+                new RulesetParser().parse(child), EXTENDS_DIR, child.toString());
+
+        Map<String, String> sources = new java.util.LinkedHashMap<>();
+        composed.functions().forEach(fn -> sources.put(fn.functionName(), fn.sourceCode()));
+        assertEquals(List.of("shared", "parentOnly"), List.copyOf(sources.keySet()));
+        assertTrue(sources.get("shared").contains("child shared"), sources.get("shared"));
+    }
+
+    @Test
     void singleLevelExtendsShouldInheritParentRules() {
         String rulesetPath = EXTENDS_DIR.resolve("child-ruleset.yml").toString();
         RulesetValidatorFactory factory = new RulesetValidatorFactory();

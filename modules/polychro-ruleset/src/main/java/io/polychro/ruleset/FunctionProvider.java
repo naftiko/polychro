@@ -42,6 +42,19 @@ import java.util.ServiceLoader;
 public interface FunctionProvider {
 
     /**
+     * Whether this provider's functions are built-ins, that Polychro itself ships.
+     *
+     * <p>A custom function overrides a built-in of the same name: the registry adds the functions
+     * of built-in providers first, then those of the other providers, whatever order
+     * {@link ServiceLoader} finds them in. A Java function jar keeps the default, {@code false}.
+     *
+     * @return {@code true} for a provider Polychro ships, {@code false} for a custom one
+     */
+    default boolean isBuiltin() {
+        return false;
+    }
+
+    /**
      * @return the list of rule functions provided by this implementation
      * @deprecated superseded by {@link #functions(Path, List)}, which supplies the ruleset's
      *             {@code functionsDir} and declared function names so providers discovered via

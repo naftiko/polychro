@@ -24,10 +24,17 @@ import java.util.List;
  * declaring it. Discovered through {@link java.util.ServiceLoader} when this module is on the
  * classpath.
  *
- * <p>A ruleset that declares a custom function named {@code cel} keeps its own: a custom function
- * overrides a built-in, whatever order the providers are found in.
+ * <p>A custom function named {@code cel} overrides it, whatever order the providers are found in:
+ * this provider is a built-in ({@link #isBuiltin()}), so the registry adds its function before
+ * those of a Java function jar or of the ruleset's scripts. A ruleset that declares its own
+ * {@code cel}, itself or through a ruleset it extends, gets no built-in {@code cel} at all.
  */
 public class CelFunctionProvider implements FunctionProvider {
+
+    @Override
+    public boolean isBuiltin() {
+        return true;
+    }
 
     @Override
     public List<RuleFunction> functions(List<Function> functions) {
