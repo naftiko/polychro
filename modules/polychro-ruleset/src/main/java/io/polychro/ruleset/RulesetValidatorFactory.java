@@ -71,8 +71,11 @@ public class RulesetValidatorFactory implements ValidatorFactory {
         boolean includeNonRecommended = config.get("includeNonRecommended", Boolean.class)
                 .orElse(false);
 
+        // Off unless asked for: a ruleset's functionJars run Java code unsandboxed
+        boolean allowFunctionJars = config.get("allowFunctionJars", Boolean.class).orElse(false);
+
         Ruleset ruleset = loadRuleset(config);
-        return new RulesetValidator(ruleset, includeNonRecommended);
+        return new RulesetValidator(ruleset, includeNonRecommended, allowFunctionJars);
     }
 
     private Ruleset loadRuleset(ValidatorConfig config) {

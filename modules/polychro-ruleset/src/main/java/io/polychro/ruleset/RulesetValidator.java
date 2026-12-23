@@ -50,8 +50,22 @@ class RulesetValidator implements Validator {
      * @param includeNonRecommended whether to enable non-recommended rules
      */
     RulesetValidator(Ruleset ruleset, boolean includeNonRecommended) {
+        this(ruleset, includeNonRecommended, false);
+    }
+
+    /**
+     * Constructs a validator that may load the ruleset's {@code functionJars}.
+     *
+     * @param ruleset               the composed ruleset to evaluate
+     * @param includeNonRecommended whether to enable non-recommended rules
+     * @param allowFunctionJars     whether the ruleset may load Java code from its
+     *                              {@code functionJars}
+     * @throws RulesetParseException when the ruleset declares jars that aren't allowed or don't load
+     */
+    RulesetValidator(Ruleset ruleset, boolean includeNonRecommended, boolean allowFunctionJars) {
         this.ruleset = ruleset;
-        FunctionRegistry functions = FunctionRegistry.forRuleset(ruleset.functions());
+        FunctionRegistry functions = FunctionRegistry.withFunctionJars(ruleset.functions(),
+                FunctionJars.load(ruleset.functionJars(), allowFunctionJars));
         this.executor = new RuleExecutor(new JsonPathEvaluator(), functions);
         this.includeNonRecommended = includeNonRecommended;
         this.aliasResolver = new AliasResolver();

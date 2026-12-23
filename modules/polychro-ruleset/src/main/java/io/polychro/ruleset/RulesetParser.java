@@ -144,11 +144,41 @@ public class RulesetParser {
         // contract (see Ruleset's Javadoc and RulesetValidator.matchesFormat).
         List<String> formats = root.has("formats") ? parseStringList(root.get("formats")) : null;
         List<Function> functions = parseFunctions(root, functionsBasePath, parseMode);
+        List<Path> functionJars = parseFunctionJars(root, functionsBasePath, parseMode);
         String documentationUrl = textOrNull(root.get("documentationUrl"));
         Map<String, Rule> rules = parseRules(root.get("rules"));
 
         return new Ruleset(extendsRefs, aliases, overrides, formats,
-                functions, rules, documentationUrl, extendsSeverities);
+                functions, rules, documentationUrl, extendsSeverities, functionJars);
+    }
+
+    /**
+     * The jars of {@code functionJars:}, resolved like {@code functionsDir}: against the folder of
+     * a ruleset read from a file (and its functions base path, when one is given), against the
+     * working folder for inline content. A ruleset on the classpath can't declare any: its Java
+     * functions are on the classpath already.
+     */
+    private List<Path> parseFunctionJars(JsonNode root, String functionsBasePath, RulesetSource parseMode) {
+        JsonNode node = root.get("functionJars");
+        if (node == null || node.isNull()) {
+            return List.of();
+        }
+        List<String> jars = new ArrayList<>();
+        if (node.isArray()) {
+            node.forEach(jar -> jars.add(jar.isTextual() ? jar.asText() : null));
+        }
+        if (!node.isArray() || jars.contains(null)) {
+            throw new RulesetParseException("functionJars must be a list of jar paths");
+        }
+        if (jars.isEmpty()) {
+            return List.of();
+        }
+        if (parseMode == RulesetSource.CLASSPATH) {
+            throw new RulesetParseException("functionJars works only in a ruleset read from a file:"
+                    + " the Java functions of a ruleset on the classpath are on the classpath too");
+        }
+        Path base = Path.of(functionsBasePath).toAbsolutePath();
+        return jars.stream().map(jar -> base.resolve(jar).normalize()).toList();
     }
 
     private List<Function> parseFunctions(JsonNode root, String functionsBasePath, RulesetSource parseMode) {

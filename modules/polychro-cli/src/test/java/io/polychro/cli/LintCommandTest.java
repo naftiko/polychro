@@ -242,6 +242,89 @@ class LintCommandTest {
     }
 
     @Test
+    void buildConfigFromFlagsShouldAllowFunctionJarsWhenTheFlagIsSet() {
+        LintCommand command = new LintCommand();
+        command.ruleset = Path.of("rules.yml");
+        command.allowFunctionJars = true;
+
+        LinterConfig config = command.buildConfigFromFlags();
+
+        assertEquals(true, config.validatorConfigs().get("ruleset").get("allowFunctionJars"));
+    }
+
+    @Test
+    void buildConfigFromFlagsShouldLeaveFunctionJarsOffWithoutTheFlag() {
+        LintCommand command = new LintCommand();
+        command.ruleset = Path.of("rules.yml");
+
+        LinterConfig config = command.buildConfigFromFlags();
+
+        assertFalse(config.validatorConfigs().get("ruleset").containsKey("allowFunctionJars"));
+    }
+
+    @Test
+    void lintShouldRefuseARulesetWithFunctionJarsWithoutTheFlag() throws Exception {
+        Path rules = createFile("rules.yml", "functionJars:\n  - rules.jar\nrules: {}\n");
+        Path file = createFile("doc.yml", "name: x\n");
+        java.io.StringWriter err = new java.io.StringWriter();
+        picocli.CommandLine cli = PolychroCli.buildCommandLine();
+        cli.setErr(new java.io.PrintWriter(err));
+
+        int exitCode = cli.execute("lint", "--ruleset", rules.toString(), file.toString());
+
+        assertEquals(2, exitCode);
+        assertTrue(err.toString().contains("--allow-function-jars"), err.toString());
+    }
+
+    @Test
+    void withFlagsShouldAddAllowFunctionJarsToTheRulesetOfAConfigFile() {
+        LintCommand command = new LintCommand();
+        command.allowFunctionJars = true;
+        LinterConfig loaded = new LinterConfig(List.of(), java.util.Map.of("ruleset",
+                java.util.Map.of("rulesetPath", "rules.yml")), true, "json-structure");
+
+        LinterConfig config = command.withFlags(loaded);
+
+        assertEquals(java.util.Map.of("rulesetPath", "rules.yml", "allowFunctionJars", true),
+                config.validatorConfigs().get("ruleset"));
+        assertTrue(config.failFast());
+        assertEquals("json-structure", config.defaultSchemaValidator());
+    }
+
+    @Test
+    void withFlagsShouldLeaveAConfigFileWithoutARulesetAsItIs() {
+        LintCommand command = new LintCommand();
+        command.allowFunctionJars = true;
+        LinterConfig loaded = new LinterConfig(List.of(), java.util.Map.of(), false, "json-schema");
+
+        assertSame(loaded, command.withFlags(loaded));
+    }
+
+    @Test
+    void withFlagsShouldLeaveAConfigFileAsItIsWithoutTheFlag() {
+        LinterConfig loaded = new LinterConfig(List.of(), java.util.Map.of("ruleset",
+                java.util.Map.of("rulesetPath", "rules.yml")), false, "json-schema");
+
+        assertSame(loaded, new LintCommand().withFlags(loaded));
+    }
+
+    @Test
+    void lintShouldRefuseFunctionJarsAConfigFileTriesToAllow() throws Exception {
+        Path rules = createFile("rules.yml", "functionJars:\n  - rules.jar\nrules: {}\n");
+        Path config = createFile("polychro.yml", "config:\n  ruleset:\n    rulesetPath: "
+                + rules + "\n    allowFunctionJars: true\n");
+        Path file = createFile("doc.yml", "name: x\n");
+        java.io.StringWriter err = new java.io.StringWriter();
+        picocli.CommandLine cli = PolychroCli.buildCommandLine();
+        cli.setErr(new java.io.PrintWriter(err));
+
+        int exitCode = cli.execute("lint", "--config", config.toString(), file.toString());
+
+        assertEquals(2, exitCode);
+        assertTrue(err.toString().contains("--allow-function-jars"), err.toString());
+    }
+
+    @Test
     void buildConfigFromFlagsShouldDefaultToJsonSchemaWhenFlagNotProvided() {
         LintCommand command = new LintCommand();
 
