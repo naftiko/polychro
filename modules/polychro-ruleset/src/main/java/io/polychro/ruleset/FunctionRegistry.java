@@ -13,6 +13,7 @@
  */
 package io.polychro.ruleset;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,19 +45,44 @@ class FunctionRegistry {
      * @return a registry combining built-ins with the ruleset's custom functions
      */
     static FunctionRegistry forRuleset(List<Function> functions) {
+        return forRuleset(functions, ServiceLoader.load(FunctionProvider.class));
+    }
+
+    /**
+     * Build a registry for a ruleset from the given providers. Built-in providers
+     * ({@link FunctionProvider#isBuiltin()}) are added first, so a custom function of the same
+     * name wins over a built-in whatever order the providers come in.
+     *
+     * @param functions  the ruleset's custom-functions.
+     * @param providers  the function providers, in the order {@link ServiceLoader} finds them
+     * @return a registry combining built-ins with the ruleset's custom functions
+     */
+    static FunctionRegistry forRuleset(List<Function> functions, Iterable<FunctionProvider> providers) {
         List<Function> declared = functions != null ? functions : List.of();
         Map<String, RuleFunction> resolved = new LinkedHashMap<>();
         for (String name : BuiltinFunctions.names()) {
             BuiltinFunctions.get(name).ifPresent(fn -> resolved.put(fn.name(), fn));
         }
 
-        ServiceLoader<FunctionProvider> providers = ServiceLoader.load(FunctionProvider.class);
+        List<FunctionProvider> custom = new ArrayList<>();
         for (FunctionProvider provider : providers) {
-            for (RuleFunction function : provider.functions(declared)) {
-                resolved.put(function.name(), function);
+            if (provider.isBuiltin()) {
+                add(resolved, provider, declared);
+            } else {
+                custom.add(provider);
             }
         }
+        for (FunctionProvider provider : custom) {
+            add(resolved, provider, declared);
+        }
         return new FunctionRegistry(resolved);
+    }
+
+    private static void add(Map<String, RuleFunction> resolved, FunctionProvider provider,
+            List<Function> declared) {
+        for (RuleFunction function : provider.functions(declared)) {
+            resolved.put(function.name(), function);
+        }
     }
 
     /**

@@ -1,0 +1,5 @@
+extends: functions-parent.yml
+functionsDir: functions-child-dir
+functions:
+  - shared
+rules: {}
