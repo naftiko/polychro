@@ -37,6 +37,13 @@ public class LinterConfig {
     private static final ObjectMapper YAML_MAPPER = new ObjectMapper(new YAMLFactory());
 
     /**
+     * The ruleset validator's option that lets a ruleset load Java code from its
+     * {@code functionJars}. A config file can't set it: {@link #parse} drops it, so only a caller
+     * (the CLI's {@code --allow-function-jars}, or code that builds a {@link LinterConfig}) can.
+     */
+    public static final String ALLOW_FUNCTION_JARS = "allowFunctionJars";
+
+    /**
      * Config keys, across all built-in validator factories, whose value is a filesystem path
      * ({@code schemaPath} for {@code json-schema}/{@code json-structure}, {@code rulesetPath} for
      * {@code ruleset}, {@code customCheckDir} and {@code checkovPath} for {@code checkov}). When
@@ -190,6 +197,9 @@ public class LinterConfig {
             var fields = configNode.properties();
             for (var entry : fields) {
                 Map<String, Object> props = YAML_MAPPER.convertValue(entry.getValue(), Map.class);
+                // Only the caller may let a ruleset run Java: whoever controls a repository
+                // controls its .polychro.yml too (naftiko/polychro#247)
+                props.remove(ALLOW_FUNCTION_JARS);
                 validatorConfigs.put(entry.getKey(), props);
             }
         }
