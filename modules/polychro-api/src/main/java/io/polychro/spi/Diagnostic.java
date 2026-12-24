@@ -23,14 +23,35 @@ package io.polychro.spi;
  * @param message  human-readable description of the issue
  * @param path     JSONPath or document path where the issue was found, may be null
  * @param range    source location within the document, may be null
+ * @param file     the file the diagnostic belongs to, as the caller named it, may be null.
+ *                 Validators leave it null: the caller that read the file sets it, with
+ *                 {@link #withFile(String)} (issue #184)
  */
 public record Diagnostic(
         Severity severity,
         String code,
         String message,
         String path,
-        SourceRange range
+        SourceRange range,
+        String file
 ) implements Comparable<Diagnostic> {
+
+    /**
+     * A diagnostic that does not name its file yet, as validators create it.
+     */
+    public Diagnostic(Severity severity, String code, String message, String path, SourceRange range) {
+        this(severity, code, message, path, range, null);
+    }
+
+    /**
+     * This diagnostic, naming the file it belongs to.
+     *
+     * @param file the file, as the caller named it, or null for none
+     * @return a copy of this diagnostic with that file
+     */
+    public Diagnostic withFile(String file) {
+        return new Diagnostic(severity, code, message, path, range, file);
+    }
 
     @Override
     public int compareTo(Diagnostic other) {

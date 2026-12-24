@@ -117,4 +117,13 @@ class JsonFormatterTest {
         JsonNode node = mapper.readTree(result);
         assertEquals(2, node.size());
     }
+
+    @Test
+    void formatShouldIncludeTheFileOnlyWhenTheDiagnosticNamesOne() throws Exception {
+        Diagnostic withFile = new Diagnostic(Severity.ERROR, "r", "msg", "$.x", null).withFile("a.yml");
+        Diagnostic withoutFile = new Diagnostic(Severity.ERROR, "r", "msg", "$.x", null);
+        JsonNode node = mapper.readTree(formatter.format(List.of(withFile, withoutFile)));
+        assertEquals("a.yml", node.get(0).get("file").asText());
+        assertFalse(node.get(1).has("file"));
+    }
 }

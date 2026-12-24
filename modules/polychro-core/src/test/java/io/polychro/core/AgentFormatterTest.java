@@ -280,4 +280,14 @@ class AgentFormatterTest {
         assertEquals("info", AgentFormatter.mapSeverity(Severity.INFO));
         assertEquals("hint", AgentFormatter.mapSeverity(Severity.HINT));
     }
+
+    @Test
+    void formatShouldIncludeTheFileOnlyWhenTheDiagnosticNamesOne() throws Exception {
+        Diagnostic withFile = new Diagnostic(Severity.ERROR, "r", "msg", "$.x", null).withFile("a.yml");
+        Diagnostic withoutFile = new Diagnostic(Severity.ERROR, "r", "msg", "$.x", null);
+        JsonNode diagnostics = mapper.readTree(formatter.format(List.of(withFile, withoutFile)))
+                .get("diagnostics");
+        assertEquals("a.yml", diagnostics.get(0).get("file").asText());
+        assertFalse(diagnostics.get(1).has("file"));
+    }
 }

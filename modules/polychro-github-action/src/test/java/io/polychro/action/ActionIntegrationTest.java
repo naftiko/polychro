@@ -78,7 +78,7 @@ class ActionIntegrationTest {
     void sarifOutputShouldMapLocationsWithRange() throws Exception {
         SourceRange range = new SourceRange(5, 2, 5, 20);
         List<Diagnostic> diagnostics = List.of(
-                new Diagnostic(Severity.ERROR, "test", "msg", "file.yml", range));
+                new Diagnostic(Severity.ERROR, "test", "msg", "$.name", range).withFile("file.yml"));
 
         String sarif = new SarifFormatter().format(diagnostics);
         JsonNode root = MAPPER.readTree(sarif);
@@ -103,7 +103,7 @@ class ActionIntegrationTest {
     @Test
     void sarifOutputShouldHandleDiagnosticsWithoutRange() throws Exception {
         List<Diagnostic> diagnostics = List.of(
-                new Diagnostic(Severity.WARN, "rule", "msg", "$.info.name", null));
+                new Diagnostic(Severity.WARN, "rule", "msg", "$.info.name", null).withFile("file.yml"));
 
         String sarif = new SarifFormatter().format(diagnostics);
         JsonNode root = MAPPER.readTree(sarif);
