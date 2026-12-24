@@ -1,7 +1,7 @@
 {
   "name": "polychro",
   "version": "0.1.0",
-  "description": "TypeScript/Node.js SDK for Polychro — deterministic linting for spec-driven development",
+  "description": "TypeScript/Node.js SDK for Polychro, the agentic spec linter — deterministic linting for spec-driven development",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

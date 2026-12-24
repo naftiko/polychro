@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "polychro"
 version = "0.1.0"
-description = "Python SDK for Polychro — deterministic linting for spec-driven development"
+description = "Python SDK for Polychro, the agentic spec linter — deterministic linting for spec-driven development"
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"
