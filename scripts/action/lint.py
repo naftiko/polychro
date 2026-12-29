@@ -45,38 +45,43 @@ class ActionError(Exception):
 
 # --- files -------------------------------------------------------------------------------
 
-def split_patterns(text):
-    """Splits `files` on commas and newlines, except commas inside braces ({yml,yaml})."""
-    patterns, current, depth = [], [], 0
-    for char in text:
-        if char == "{":
+def closing_brace(text, start):
+    """The index of the brace that closes the one at `start`, or -1: an unclosed one is literal."""
+    depth = 0
+    for i in range(start, len(text)):
+        if text[i] == "{":
             depth += 1
-        elif char == "}" and depth > 0:
+        elif text[i] == "}":
             depth -= 1
-        if (char == "," and depth == 0) or char in "\r\n":
-            patterns.append("".join(current))
-            current = []
-        else:
-            current.append(char)
-    patterns.append("".join(current))
+            if depth == 0:
+                return i
+    return -1
+
+
+def split_patterns(text):
+    """Splits `files` on newlines, and on commas outside braces ({yml,yaml})."""
+    patterns = []
+    for line in re.split(r"[\r\n]", text):
+        start = i = 0
+        while i < len(line):
+            if line[i] == "{":
+                i = max(i, closing_brace(line, i))
+            elif line[i] == ",":
+                patterns.append(line[start:i])
+                start = i + 1
+            i += 1
+        patterns.append(line[start:])
     return [p.strip() for p in patterns if p.strip()]
 
 
 def expand_braces(pattern):
     """Expands {a,b} alternatives, nested ones included: specs/*.{yml,yaml} gives two patterns."""
     start = pattern.find("{")
+    while start >= 0 and closing_brace(pattern, start) < 0:
+        start = pattern.find("{", start + 1)
     if start < 0:
         return [pattern]
-    depth = 0
-    for end in range(start, len(pattern)):
-        if pattern[end] == "{":
-            depth += 1
-        elif pattern[end] == "}":
-            depth -= 1
-            if depth == 0:
-                break
-    else:
-        return [pattern]  # an unclosed brace is literal
+    end = closing_brace(pattern, start)
     options, current, depth = [], [], 0
     for char in pattern[start + 1:end]:
         if char == "," and depth == 0:
@@ -206,7 +211,7 @@ def argfile_line(value):
 
 
 def safe_file_argument(path):
-    """A file name as an argument: a name starting with @ would be read as an argument file."""
+    """A file path as an argument: one starting with @ would be read as an argument file."""
     return "./" + path if path.startswith("@") else path
 
 
@@ -239,7 +244,7 @@ def run(env, write_output, log):
     for name, flag in (("INPUT_RULESET", "--ruleset"), ("INPUT_SCHEMA", "--schema"),
                        ("INPUT_CONFIG", "--config")):
         if env.get(name, "").strip():
-            arguments += [flag, env[name].strip()]
+            arguments += [flag, safe_file_argument(env[name].strip())]
     arguments += ["--"] + [safe_file_argument(f) for f in files]
 
     # The arguments go in a picocli argument file: a command line holding thousands of file
@@ -280,7 +285,7 @@ def run(env, write_output, log):
     if output_format in ("sarif", "json"):
         try:
             count = count_at_or_above(fail_on, output_format, output)
-        except (ValueError, AttributeError) as e:
+        except (ValueError, AttributeError, TypeError) as e:
             raise ActionError("Polychro's " + output_format + " output does not parse ("
                               + str(e) + "): it could not lint") from e
         exceeded = count > 0

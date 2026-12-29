@@ -109,3 +109,41 @@ jobs:
           # the one with a space in its name.
           check clean-files "$CLEAN_FILES" 3
           exit $failed
+
+  # The jobs above run the latest release. This one runs the oldest supported release, whose package
+  # has another layout and bundles Java 21, which refuses an option that later runtimes need.
+  action-oldest-release:
+    name: Action with 1.0.0-beta9 (Java 21)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Lint files that match the schema
+        id: clean
+        uses: ./
+        with:
+          version: 1.0.0-beta9
+          files: '.github/action-test/ok/**/*.{yml,yaml}'
+          schema: .github/action-test/schema.json
+          format: json
+
+      - name: Lint a file that breaks the schema
+        id: broken
+        continue-on-error: true
+        uses: ./
+        with:
+          version: 1.0.0-beta9
+          files: .github/action-test/bad/*.yml
+          schema: .github/action-test/schema.json
+          format: json
+
+      - name: Check the outcomes
+        shell: bash
+        env:
+          CLEAN: ${{ steps.clean.outcome }}/${{ steps.clean.outputs.exit-code }}
+          BROKEN: ${{ steps.broken.outcome }}/${{ steps.broken.outputs.exit-code }}
+        run: |
+          echo "clean: $CLEAN, broken: $BROKEN"
+          [ "$CLEAN" = success/0 ] && [ "$BROKEN" = failure/1 ]

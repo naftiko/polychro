@@ -85,6 +85,7 @@ runs:
             || { echo "::error::Could not list the Polychro releases to resolve 'latest'"; exit 1; }
           version=$(printf '%s\n' "$releases" | grep '"tag_name"' | head -n1 \
             | sed -E 's/.*"tag_name": *"v?([^"]+)".*/\1/') || true
+          [ -n "$version" ] || { echo "::error::No Polychro release found to resolve 'latest'"; exit 1; }
         fi
         case "$version" in
           ""|.|..|*[!A-Za-z0-9._+-]*) echo "::error::Invalid Polychro version: '$INPUT_VERSION'"; exit 1 ;;
