@@ -81,7 +81,7 @@ runs:
           if [ -n "$GH_TOKEN" ] && [ "$GITHUB_SERVER_URL" = "https://github.com" ]; then
             auth=(-H "Authorization: Bearer $GH_TOKEN")
           fi
-          releases=$(curl -fsSL "${auth[@]}" "https://api.github.com/repos/naftiko/polychro/releases?per_page=1") \
+          releases=$(curl -fsSL "${auth[@]}" "https://api.github.com/repos/naftiko/polychro-spec-linter/releases?per_page=1") \
             || { echo "::error::Could not list the Polychro releases to resolve 'latest'"; exit 1; }
           version=$(printf '%s\n' "$releases" | grep '"tag_name"' | head -n1 \
             | sed -E 's/.*"tag_name": *"v?([^"]+)".*/\1/') || true
