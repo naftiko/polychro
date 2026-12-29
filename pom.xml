@@ -123,12 +123,12 @@
         <repository>
             <id>github</id>
             <name>GitHub Releases</name>
-            <url>https://maven.pkg.github.com/naftiko/polychro</url>
+            <url>https://maven.pkg.github.com/naftiko/polychro-spec-linter</url>
         </repository>
         <snapshotRepository>
             <id>github</id>
             <name>GitHub Snapshots</name>
-            <url>https://maven.pkg.github.com/naftiko/polychro</url>
+            <url>https://maven.pkg.github.com/naftiko/polychro-spec-linter</url>
         </snapshotRepository>
     </distributionManagement>
 

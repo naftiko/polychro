@@ -139,7 +139,7 @@
         <repository>
             <id>github-naftiko</id>
             <name>Naftiko GitHub Packages</name>
-            <url>https://maven.pkg.github.com/naftiko/ikanos</url>
+            <url>https://maven.pkg.github.com/naftiko/ikanos-mcp-framework</url>
             <releases><enabled>false</enabled></releases>
             <snapshots><enabled>true</enabled></snapshots>
         </repository>
