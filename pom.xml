@@ -37,7 +37,7 @@
     <scm>
         <url>https://github.com/naftiko/polychro-spec-linter</url>
         <connection>scm:git:https://github.com/naftiko/polychro-spec-linter.git</connection>
-        <developerConnection>scm:git:ssh://github.com:naftiko/polychro-spec-linter.git</developerConnection>
+        <developerConnection>scm:git:ssh://git@github.com/naftiko/polychro-spec-linter.git</developerConnection>
         <tag>HEAD</tag>
     </scm>    
 

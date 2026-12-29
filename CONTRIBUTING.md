@@ -10,7 +10,7 @@
 2. Fork the repo and branch from `main` (`feat/`, `fix/`, `chore/`)
 3. Keep PRs **atomic**, rebased on `main`, with CI green
 4. A **maintainer** will review and merge your PR
-5. All contributions are accepted under the [Apache 2.0 License](https://github.com/naftiko/polychro/blob/main/LICENSE.md)
+5. All contributions are accepted under the [Apache 2.0 License](https://github.com/naftiko/polychro-spec-linter/blob/main/LICENSE.md)
 
 ---
 
@@ -29,7 +29,7 @@ mvn -version     # must be 3.9+
 
 ## Bugs & Features
 
-- Report bugs and suggest features in the [Issue Tracker](https://github.com/naftiko/polychro/issues)
+- Report bugs and suggest features in the [Issue Tracker](https://github.com/naftiko/polychro-spec-linter/issues)
 - Please **search existing issues** before creating a new one to avoid duplicates
 - When opening an issue, select the appropriate **template** — GitHub will guide you through the required fields:
   - **Bug Report** — for unexpected behavior or broken functionality
@@ -79,7 +79,7 @@ mvn -version     # must be 3.9+
 
 ### 3. Open a Pull Request
 
-Submit your work via a [Pull Request](https://github.com/naftiko/polychro/pulls):
+Submit your work via a [Pull Request](https://github.com/naftiko/polychro-spec-linter/pulls):
 
 - [ ] Link the related Issue
 - [ ] Ensure **CI is green** (build, tests)
@@ -136,6 +136,6 @@ This section provides **machine-readable guidance** for AI coding agents contrib
 
 ## License
 
-All contributions are accepted under the [Apache 2.0 License](https://github.com/naftiko/polychro/blob/main/LICENSE.md).
+All contributions are accepted under the [Apache 2.0 License](https://github.com/naftiko/polychro-spec-linter/blob/main/LICENSE.md).
 
 > ⚠️ You must ensure you have **full rights** on the code you are submitting, for example from your employer.

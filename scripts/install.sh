@@ -22,6 +22,9 @@
 # the main-branch copy above:
 #   curl -fsSL https://raw.githubusercontent.com/naftiko/polychro-spec-linter/v1.0.0/scripts/install.sh | sh
 #
+# Installers from v1.0.0-beta11 or older still download from the previous repository
+# name (naftiko/polychro), through GitHub's redirect.
+#
 # This is independent from POLYCHRO_VERSION below, which pins the *polychro
 # package* being installed - the two can be combined, e.g. to reproduce an
 # install exactly as it happened at v1.0.0 (same installer logic, same
