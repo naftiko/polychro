@@ -46,7 +46,7 @@ class PolyglotFunctionLoader {
      * {@link #loadFunctions} is never called with non-empty names) does not crash in
      * environments where no Truffle language is on the module-path (e.g. a package built
      * without the JavaScript language). See:
-     * <a href="https://github.com/naftiko/polychro/issues/45">issue #45</a>.
+     * <a href="https://github.com/naftiko/polychro-spec-linter/issues/45">issue #45</a>.
      */
     private Engine engine;
 
