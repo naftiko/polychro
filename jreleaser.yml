@@ -1,6 +1,6 @@
 # How the Polychro CLI is packaged and released, by JReleaser, as naftiko/platform-cli does.
 # Each OS runner runs `jreleaser assemble --select-current-platform` (publish-cli-packages.yml): its own JDK builds
-# its own package. On a v* tag, one job then runs `jreleaser full-release` with all of them (publish-cli-bin.yml).
+# its own package. On a release tag, one job then runs `jreleaser full-release` with all of them (publish-cli-bin.yml).
 # Try it locally without publishing anything:
 #   mvn -q package -Pjre-package -DskipTests -pl modules/polychro-cli -am
 #   POLYCHRO_JDK_MACOS_ARM64=$JAVA_HOME JRELEASER_PROJECT_VERSION=1.0.0 \
@@ -140,7 +140,7 @@ release:
       sections: [ASSETS]
     milestone:
       close: false
-    # The last v* tag before this one, from the release workflow: JReleaser would take the newest tag of any
+    # The last release tag before this one, from the release workflow: JReleaser would take the newest tag of any
     # name, such as the nightly's sha-* tags.
     previousTagName: '{{ Env.POLYCHRO_PREVIOUS_TAG }}'
     prerelease:

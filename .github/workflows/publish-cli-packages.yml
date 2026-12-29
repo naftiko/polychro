@@ -3,7 +3,7 @@ name: Publish CLI Packages
 # Builds the Polychro CLI as a jar plus a custom jlink JRE, one archive per OS with a SHA-256
 # checksum, and installs it with scripts/install.sh / install.ps1 (issue #170). JReleaser makes
 # the archives (jreleaser.yml). No executable of ours to sign, so Windows and macOS do not warn.
-# On a v* tag, publish-cli-bin.yml calls it through workflow_call and JReleaser publishes the
+# On a release tag, publish-cli-bin.yml calls it through workflow_call and JReleaser publishes the
 # archives on the release.
 
 on:
