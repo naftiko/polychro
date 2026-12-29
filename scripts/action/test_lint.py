@@ -15,6 +15,7 @@ Run with: python -m unittest discover -s scripts/action -p "test_*.py"
 """
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -28,8 +29,8 @@ FAKE_POLYCHRO = """
 import json, os, sys
 with open(os.environ["FAKE_ARGS"], "w", encoding="utf-8") as f:
     json.dump(sys.argv[1:], f)
-sys.stdout.write(os.environ.get("FAKE_STDOUT", ""))
-sys.stderr.write(os.environ.get("FAKE_STDERR", ""))
+sys.stdout.buffer.write(os.environ.get("FAKE_STDOUT", "").encode("utf-8"))
+sys.stderr.buffer.write(os.environ.get("FAKE_STDERR", "").encode("utf-8"))
 sys.exit(int(os.environ.get("FAKE_EXIT", "0")))
 """
 
@@ -275,6 +276,41 @@ class LintTest(unittest.TestCase):
         with open(github_output, encoding="utf-8") as f:
             content = f.read()
         self.assertRegex(content, r"exit-code<<(EOF_\w+)\n2\n\1\n")
+
+    def run_main_in_cp1252(self, **env):
+        """Runs main() in a process whose output is a cp1252 pipe, as in a Windows workflow step.
+        Returns the exit code, the log and the content of GITHUB_OUTPUT."""
+        github_output = os.path.join(self.tmp.name, "output.txt")
+        code = ("import sys, lint; "
+                "lint.polychro_command = lambda home: [sys.executable, sys.argv[1]]; "
+                "sys.exit(lint.main())")
+        process = subprocess.run(
+            [sys.executable, "-c", code, self.fake], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            env={**os.environ, "PYTHONPATH": os.path.dirname(os.path.abspath(lint.__file__)),
+                 "PYTHONUTF8": "0", "PYTHONIOENCODING": "cp1252", "GITHUB_OUTPUT": github_output,
+                 "GITHUB_WORKSPACE": self.root, "RUNNER_TEMP": self.tmp.name,
+                 "POLYCHRO_HOME": self.tmp.name, "FAKE_ARGS": self.args_file, **env})
+        with open(github_output, encoding="utf-8") as f:
+            return process.returncode, process.stdout.decode("utf-8"), f.read()
+
+    def test_main_should_log_non_ascii_output_and_file_names_on_windows(self):
+        name = "sp\u00e9c-\u2192-\u65e5\u672c.yml"
+        with open(os.path.join(self.root, name), "w", encoding="utf-8") as f:
+            f.write("name: x\n")
+        code, log, outputs = self.run_main_in_cp1252(
+            INPUT_FILES=name, INPUT_FORMAT="text", FAKE_EXIT="2",
+            FAKE_STDOUT="ERROR " + name, FAKE_STDERR="warning \u2192 \ufffd")
+        self.assertEqual(0, code, log)  # the action fails in a later step
+        self.assertIn("ERROR " + name, log)
+        self.assertIn("warning \u2192 \ufffd", log)
+        self.assertRegex(outputs, r"exit-code<<(EOF_\w+)\n1\n\1\n")
+        self.assertEqual(name, self.polychro_args()[-1])
+
+    def test_main_should_report_a_non_ascii_pattern_that_matches_nothing_on_windows(self):
+        code, log, outputs = self.run_main_in_cp1252(INPUT_FILES="\u65e5\u672c/*.yml")
+        self.assertEqual(1, code, log)
+        self.assertIn("::error::No file matches \u65e5\u672c/*.yml", log)
+        self.assertRegex(outputs, r"exit-code<<(EOF_\w+)\n2\n\1\n")
 
 
 if __name__ == "__main__":
