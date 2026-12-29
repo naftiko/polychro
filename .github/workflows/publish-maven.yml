@@ -4,7 +4,8 @@ on:
   push:
     branches: [main]
     tags:
-      - 'v*.*.*'  # Only release tags, not the Action's moving major tag (v1).
+      # Release tags only, as in publish-cli-bin.yml: not v1, the moving major tag of the GitHub Action.
+      - 'v[0-9]+.[0-9]+.[0-9]+*'
   workflow_dispatch:
 
 jobs:
@@ -145,7 +146,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   maven-central:
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    if: (startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '.')) || github.event_name == 'workflow_dispatch'
     needs: scan-dependencies
     runs-on: ubuntu-latest
     permissions:
@@ -203,7 +204,8 @@ jobs:
           rm -f ~/.m2/settings.xml
 
   github-release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # The dot keeps out v1, the Action's major tag, on a manual run, which the tag filter does not cover.
+    if: startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '.')
     needs: scan-dependencies
     runs-on: ubuntu-latest
     permissions:
