@@ -125,6 +125,12 @@ class LintTest(unittest.TestCase):
     def test_expand_braces_should_expand_nested_braces_and_keep_an_unclosed_one(self):
         self.assertEqual(["a.yml", "a.yaml", "b.json"], lint.expand_braces("{a.{yml,yaml},b.json}"))
         self.assertEqual(["a{b"], lint.expand_braces("a{b"))
+        self.assertEqual(["a{b.yml", "a{b.yaml"], lint.expand_braces("a{b.{yml,yaml}"))
+
+    def test_split_patterns_should_read_an_unclosed_brace_literally(self):
+        self.assertEqual(["a{b.yml", "c.{yml,yaml}", "d.yml"],
+                         lint.split_patterns("a{b.yml,c.{yml,yaml},d.yml"))
+        self.assertEqual(["a{b", "c}.yml"], lint.split_patterns("a{b\nc}.yml"))
 
     def test_run_should_pass_a_file_name_with_a_space_as_one_argument(self):
         self.run_lint(stdout=sarif(), files="specs/my spec.yml")
@@ -152,6 +158,11 @@ class LintTest(unittest.TestCase):
         self.assertEqual(["lint", "--format", "sarif", "--ruleset", "rules dir/r.yml",
                           "--schema", "s.json", "--config", "c.yml", "--"], args[:10])
 
+    def test_run_should_keep_an_option_value_starting_with_an_at_sign_a_file(self):
+        self.run_lint(stdout=sarif(), ruleset="@r.yml", schema="@s.json", config="@c.yml")
+        self.assertEqual(["--ruleset", "./@r.yml", "--schema", "./@s.json", "--config", "./@c.yml"],
+                         self.polychro_args()[3:9])
+
     def test_run_should_refuse_an_unknown_format_or_threshold(self):
         with self.assertRaisesRegex(lint.ActionError, "format must be"):
             self.run_lint(format="html")
@@ -172,6 +183,11 @@ class LintTest(unittest.TestCase):
     def test_run_should_fail_when_the_sarif_output_does_not_parse(self):
         with self.assertRaisesRegex(lint.ActionError, "does not parse"):
             self.run_lint(exit_code=0, stdout="not json")
+
+    def test_run_should_fail_when_the_sarif_output_has_null_runs_or_results(self):
+        for output in ('{"runs": null}', '{"runs": [{"results": null}]}'):
+            with self.subTest(output), self.assertRaisesRegex(lint.ActionError, "does not parse"):
+                self.run_lint(stdout=output)
 
     def test_run_should_fail_when_polychro_writes_no_output(self):
         # A Java runtime that does not start exits with 1 and writes nothing, whatever the format.
