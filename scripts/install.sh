@@ -14,19 +14,19 @@
 # Polychro CLI installer.
 #
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/naftiko/polychro/main/scripts/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/naftiko/polychro-spec-linter/main/scripts/install.sh | sh
 #
 # To pin the *installer script itself* to a specific release (protects a
 # scripted/automated install from a future change to this script,
 # fetch it from the frozen per-tag path instead of
 # the main-branch copy above:
-#   curl -fsSL https://raw.githubusercontent.com/naftiko/polychro/v1.0.0/scripts/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/naftiko/polychro-spec-linter/v1.0.0/scripts/install.sh | sh
 #
 # This is independent from POLYCHRO_VERSION below, which pins the *polychro
 # package* being installed - the two can be combined, e.g. to reproduce an
 # install exactly as it happened at v1.0.0 (same installer logic, same
 # package):
-#   curl -fsSL https://raw.githubusercontent.com/naftiko/polychro/v1.0.0/scripts/install.sh | POLYCHRO_VERSION=v1.0.0 sh
+#   curl -fsSL https://raw.githubusercontent.com/naftiko/polychro-spec-linter/v1.0.0/scripts/install.sh | POLYCHRO_VERSION=v1.0.0 sh
 #
 # An installer from v1.0.0-beta9 or older installs releases up to
 # v1.0.0-beta9 only: from v1.0.0-beta10, a package's .sha256 file holds
@@ -47,7 +47,7 @@
 #
 # What it does:
 #   1. Detects OS/arch and downloads the matching tarball (a jlink runtime,
-#      polychro.jar and the jars it needs) from a GitHub Release (naftiko/polychro).
+#      polychro.jar and the jars it needs) from a GitHub Release (naftiko/polychro-spec-linter).
 #   2. Verifies its SHA-256 against the release's per-asset checksum file.
 #   3. Extracts it to a versioned directory under $POLYCHRO_HOME/versions/
 #      and symlinks $POLYCHRO_HOME/current to it.
@@ -62,7 +62,7 @@
 
 set -eu
 
-REPO="naftiko/polychro"
+REPO="naftiko/polychro-spec-linter"
 POLYCHRO_HOME="${POLYCHRO_HOME:-$HOME/.polychro}"
 POLYCHRO_VERSION="${POLYCHRO_VERSION:-}"
 POLYCHRO_NO_MODIFY_RC="${POLYCHRO_NO_MODIFY_RC:-0}"

@@ -11,7 +11,7 @@
 
     <name>Polychro</name>
     <description>Polyglot Spec Linting Engine</description>
-    <url>https://github.com/naftiko/polychro</url>
+    <url>https://github.com/naftiko/polychro-spec-linter</url>
     <inceptionYear>2026</inceptionYear>
 
     <licenses>
@@ -35,9 +35,9 @@
     </developers>
 
     <scm>
-        <url>https://github.com/naftiko/polychro</url>
-        <connection>scm:git:https://github.com/naftiko/polychro.git</connection>
-        <developerConnection>scm:git:ssh://github.com:naftiko/polychro.git</developerConnection>
+        <url>https://github.com/naftiko/polychro-spec-linter</url>
+        <connection>scm:git:https://github.com/naftiko/polychro-spec-linter.git</connection>
+        <developerConnection>scm:git:ssh://github.com:naftiko/polychro-spec-linter.git</developerConnection>
         <tag>HEAD</tag>
     </scm>    
 
@@ -216,7 +216,7 @@
               Truffle JS runtime, which JavaScript ruleset functions need. The polyglot BOM
               above only pulls the polyglot API; this POM pulls org.graalvm.js:js-language and
               org.graalvm.truffle:truffle-runtime — the actual GraalJS language
-              implementation. See: https://github.com/naftiko/polychro/issues/45
+              implementation. See: https://github.com/naftiko/polychro-spec-linter/issues/45
             -->
             <dependency>
                 <groupId>org.graalvm.js</groupId>
