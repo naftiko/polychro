@@ -193,7 +193,7 @@ class ExtendsInheritsFunctionsTest {
     }
 
     @Test
-    void validateShouldRunTheBuiltinForOtherRulesWhenAParentShadowsIt(@TempDir Path root)
+    void validateShouldRunTheParentFunctionForEveryRuleWhenItShadowsABuiltin(@TempDir Path root)
             throws Exception {
         Path functions = root.resolve("parent/functions");
         Files.createDirectories(functions);
@@ -227,7 +227,7 @@ class ExtendsInheritsFunctionsTest {
                       function: truthy
                 """);
 
-        assertEquals(List.of("parent-rule: custom truthy ran"), lint(child),
-                "the child's rule runs the built-in truthy, which passes on a present name");
+        assertEquals(List.of("child-rule: name is present", "parent-rule: custom truthy ran"),
+                lint(child), "the parent's truthy overrides the built-in for the child's rule too");
     }
 }

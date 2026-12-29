@@ -73,4 +73,13 @@ class CustomCelWinsTest {
         assertEquals(List.of(ScriptCelProvider.MESSAGE, ScriptCelProvider.MESSAGE), messages);
         assertFalse(messages.stream().anyMatch(m -> m.startsWith("Invalid CEL expression")));
     }
+
+    @Test
+    void aChildRuleShouldCallTheParentRulesetsOwnCel() throws IOException {
+        List<String> messages = messages(rulesetFile("child-rule.yml"));
+
+        // The parent's rule and the child's both run the parent's cel on each of the two guards.
+        assertEquals(List.of(ScriptCelProvider.MESSAGE, ScriptCelProvider.MESSAGE,
+                ScriptCelProvider.MESSAGE, ScriptCelProvider.MESSAGE), messages);
+    }
 }

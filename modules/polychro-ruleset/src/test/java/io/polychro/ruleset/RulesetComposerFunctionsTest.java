@@ -162,7 +162,7 @@ class RulesetComposerFunctionsTest {
     }
 
     @Test
-    void composeShouldKeepTheBuiltinForOtherRulesWhenAParentShadowsIt(@TempDir Path root)
+    void composeShouldLetAParentFunctionOverrideTheBuiltinOfTheSameName(@TempDir Path root)
             throws IOException {
         ruleset(root.resolve("parent"), "parent.yml", """
                 functionsDir: ./functions
@@ -184,11 +184,10 @@ class RulesetComposerFunctionsTest {
 
         Ruleset composed = compose(child);
 
-        assertEquals("truthy", functionOf(composed, "child-rule"),
-                "the child's rule must keep the built-in");
-        String qualified = functionOf(composed, "parent-rule");
-        assertTrue(qualified.startsWith("truthy@"), qualified);
-        assertTrue(sourceOf(composed, qualified).endsWith("// parent\n"));
+        // As on a ruleset of its own, a custom function overrides the built-in of that name.
+        assertEquals("truthy", functionOf(composed, "child-rule"));
+        assertEquals("truthy", functionOf(composed, "parent-rule"));
+        assertTrue(sourceOf(composed, "truthy").endsWith("// parent\n"));
     }
 
     @Test

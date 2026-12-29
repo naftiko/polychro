@@ -108,13 +108,14 @@ class RulesetComposer {
         Map<String, Rule> mergedRules = new LinkedHashMap<>();
         // Custom functions of every extended ruleset are kept (naftiko/polychro#257). Each Function
         // carries the source read from its own ruleset's functionsDir. A parent's function whose
-        // name is taken by a different function of an earlier parent, or by a built-in, is kept
-        // as `name@ref` (the extends reference as written), and that parent's rules are pointed
-        // at it: each inherited rule runs its own ruleset's function. A function the child
-        // declares replaces every ancestor's function of the same name, qualified or not, as a
-        // child rule replaces a parent rule. A rule the child redefines, or an `overrides` rule,
-        // calls a name as the composed ruleset holds it: the first parent's function of that
-        // name, or the built-in, not a qualified one.
+        // name is taken by a different function of an earlier parent is kept as `name@ref` (the
+        // extends reference as written), and that parent's rules are pointed at it: each
+        // inherited rule runs its own ruleset's function. A parent's function named like a
+        // built-in keeps its name and overrides the built-in, as a ruleset's own function does
+        // (FunctionRegistry). A function the child declares replaces every ancestor's function of
+        // the same name, qualified or not, as a child rule replaces a parent rule. A rule the
+        // child redefines, or an `overrides` rule, calls a name as the composed ruleset holds it:
+        // the first parent's function of that name, not a qualified one.
         Map<String, Function> mergedFunctions = new LinkedHashMap<>();
         // The jars of every ruleset extended, so their functions back the rules inherited
         Set<Path> functionJars = new LinkedHashSet<>();
@@ -215,8 +216,8 @@ class RulesetComposer {
     /**
      * Adds a parent's functions to {@code merged}. A function of a name not yet taken is added as
      * is, and one identical to the function already under its name (the same ruleset reached
-     * twice) is not added again. A function whose name is taken by a different function, or by
-     * a built-in, is added under {@code name@ref} instead, with {@code #2}, {@code #3}... after
+     * twice) is not added again. A function whose name is taken by a different function is
+     * added under {@code name@ref} instead, with {@code #2}, {@code #3}... after
      * it if two parents written alike still collide.
      *
      * @return the renames to apply to that parent's rules, from plain to qualified name
@@ -230,7 +231,7 @@ class RulesetComposer {
             if (existing != null && sameFunction(existing, function)) {
                 continue;
             }
-            if (existing == null && BuiltinFunctions.get(name).isEmpty()) {
+            if (existing == null) {
                 merged.put(name, function);
                 continue;
             }
