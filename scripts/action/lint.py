@@ -314,6 +314,9 @@ def main():
     if sys.version_info < (3, 8):
         print("::error::The Polychro action needs Python 3.8 or newer on the runner", flush=True)
         return 1
+    # On Windows, Python writes to a pipe, as in a workflow step, in the ANSI code page: printing a
+    # file name or a message with a character outside it would raise UnicodeEncodeError.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     write_output = github_output_writer(os.environ.get("GITHUB_OUTPUT"))
     try:
         outputs = run(os.environ, write_output, lambda line: print(line, flush=True))
