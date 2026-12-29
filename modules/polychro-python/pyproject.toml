@@ -24,8 +24,8 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/naftiko/polychro"
-Repository = "https://github.com/naftiko/polychro"
+Homepage = "https://github.com/naftiko/polychro-spec-linter"
+Repository = "https://github.com/naftiko/polychro-spec-linter"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

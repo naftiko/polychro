@@ -122,7 +122,7 @@ checksum:
 release:
   github:
     owner: naftiko
-    name: polychro
+    name: polychro-spec-linter
     # The tag already exists: it's what starts the release workflow.
     skipTag: true
     # Named like the earlier releases; the codename ("Trawler"...) is added by hand.
