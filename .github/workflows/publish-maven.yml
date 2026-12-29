@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
     tags:
-      - 'v*'
+      - 'v*.*.*'  # Only release tags, not the Action's moving major tag (v1).
   workflow_dispatch:
 
 jobs:

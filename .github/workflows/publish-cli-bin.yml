@@ -1,12 +1,12 @@
 name: Publish CLI Binaries
 
-# On a v* tag: builds and tests the CLI packages (a jar plus an embedded jlink JRE, one archive
-# per OS, through publish-cli-packages.yml), then creates the release with them.
+# On a release tag (v*.*.*): builds and tests the CLI packages (a jar plus an embedded jlink JRE,
+# one archive per OS, through publish-cli-packages.yml), then creates the release with them.
 
 on:
   push:
     tags:
-      - 'v*'  # Only trigger by new tags starting by "v" (v1.0.0, v2.1.3...). Because the build takes time.
+      - 'v*.*.*'  # Only release tags (v1.0.0, v2.1.3-beta1...), not the Action's moving major tag (v1). The build takes time.
   workflow_dispatch:
   workflow_call:
 
