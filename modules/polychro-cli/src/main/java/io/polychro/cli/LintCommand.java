@@ -78,7 +78,8 @@ public class LintCommand implements Runnable {
     @CommandLine.Option(
             names = {"--allow-function-jars"},
             description = "Let the ruleset load the Java functions of its functionJars. Their code"
-                    + " runs unsandboxed, with your rights: use only rulesets you trust"
+                    + " runs unsandboxed, with your rights: use only rulesets you trust. It covers the"
+                    + " rulesets it extends too, and jars anywhere on this computer"
     )
     boolean allowFunctionJars;
 
@@ -152,7 +153,12 @@ public class LintCommand implements Runnable {
                 err.println("Error: config file not found: " + config);
                 return null;
             }
-            builder.config(withFlags(LinterConfig.load(config)));
+            LinterConfig loaded = LinterConfig.load(config);
+            if (allowFunctionJars && !loaded.validatorConfigs().containsKey("ruleset")) {
+                err.println("Warning: --allow-function-jars does nothing: " + config
+                        + " has no ruleset config");
+            }
+            builder.config(withFlags(loaded));
         } else {
             LinterConfig linterConfig = buildConfigFromFlags();
             builder.config(linterConfig);

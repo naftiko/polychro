@@ -40,8 +40,9 @@ import org.slf4j.LoggerFactory;
  *
  * <p>Each jar gets a class loader of its own, so two jars may hold classes of the same name. Its
  * parent is the loader of Polychro: a jar uses Polychro's own Jackson, Guava, protobuf and
- * cel-java, and the JDK modules of the runtime Polychro ships with. The loader stays open as long
- * as the validator that uses it.
+ * cel-java, and the JDK modules of the runtime Polychro ships with. The loader stays open
+ * until the JVM exits, as the jar's functions may load a class at any time; it is closed at once
+ * when the jar does not load.
  *
  * <p>A failure of a jar's code, when it loads or when one of its functions runs, is reported as a
  * {@link FunctionJarException} that names the jar, Java errors such as a missing class included.
@@ -71,7 +72,7 @@ final class FunctionJars {
             throw new RulesetParseException("The ruleset declares functionJars " + jars
                     + ": Java code that runs unsandboxed. Load them with --allow-function-jars, or"
                     + " allowFunctionJars: true in the ruleset validator's config when calling"
-                    + " Polychro from code");
+                    + " Polychro from code. A config file can't allow them");
         }
         List<FunctionProvider> providers = new ArrayList<>();
         for (Path jar : new LinkedHashSet<>(jars)) {
@@ -83,24 +84,51 @@ final class FunctionJars {
 
     /** The providers of one jar, in a class loader of its own. */
     static List<FunctionProvider> load(Path jar) {
-        URLClassLoader loader = new URLClassLoader("ruleset-function-jar", new URL[] {url(jar)},
-                FunctionJars.class.getClassLoader());
-        List<FunctionProvider> providers;
+        return load(jar, new URLClassLoader("ruleset-function-jar", new URL[] {url(jar)},
+                FunctionJars.class.getClassLoader()));
+    }
+
+    /** The providers of one jar, whose loader is closed when they don't load. */
+    static List<FunctionProvider> load(Path jar, URLClassLoader loader) {
         try {
-            providers = ServiceLoader.load(FunctionProvider.class, loader).stream()
-                    // The parent's providers are found too: keep only the jar's own
-                    .filter(provider -> provider.type().getClassLoader() == loader)
-                    .map(provider -> (FunctionProvider) new Guarded(jar, provider.get()))
-                    .toList();
+            return providers(jar, loader);
+        } catch (FunctionJarException | RulesetParseException e) {
+            try {
+                loader.close();
+            } catch (IOException closing) {
+                e.addSuppressed(closing);
+            }
+            throw e;
+        }
+    }
+
+    private static List<FunctionProvider> providers(Path jar, URLClassLoader loader) {
+        List<FunctionProvider> providers = new ArrayList<>();
+        List<String> shadowed = new ArrayList<>();
+        try {
+            ServiceLoader.load(FunctionProvider.class, loader).stream().forEach(provider -> {
+                Class<?> type = provider.type();
+                // The parent's providers are found too: keep only the jar's own
+                if (type.getClassLoader() == loader) {
+                    providers.add(new Guarded(jar, provider.get()));
+                } else if (loader.findResource(type.getName().replace('.', '/') + ".class") != null) {
+                    shadowed.add(type.getName());
+                }
+            });
         } catch (ServiceConfigurationError | LinkageError e) {
             throw new FunctionJarException(jar, "a FunctionProvider does not load", e);
+        }
+        if (providers.isEmpty() && !shadowed.isEmpty()) {
+            throw new RulesetParseException("functionJars: " + jar + ": Polychro has a class of the"
+                    + " same name as " + String.join(", ", shadowed) + ", and uses its own: give the"
+                    + " jar's provider another name");
         }
         if (providers.isEmpty()) {
             throw new RulesetParseException("functionJars: " + jar + " declares no FunctionProvider:"
                     + " a jar lists its providers in META-INF/services/"
                     + FunctionProvider.class.getName());
         }
-        return providers;
+        return List.copyOf(providers);
     }
 
     /** The URL of a jar, once it is known to exist and to be a jar. */

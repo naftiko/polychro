@@ -21,6 +21,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.ServiceLoader;
 import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Per-ruleset registry resolving a function name to its {@link RuleFunction}.
@@ -33,6 +35,8 @@ import java.util.Set;
  * Layer 1). A custom function may override a built-in of the same name.
  */
 class FunctionRegistry {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(FunctionRegistry.class);
 
     private final Map<String, RuleFunction> functions;
 
@@ -53,7 +57,9 @@ class FunctionRegistry {
     /**
      * Build a registry for a ruleset whose {@code functionJars} brought providers of their own.
      * Their functions come last, so they override a built-in or a classpath function of the same
-     * name, except one the ruleset declares in its own {@code functions}.
+     * name, except a JavaScript one that the ruleset, or one it extends, declares in its
+     * {@code functions}: unsandboxed Java never replaces it. When two jars have a function of the
+     * same name, the last jar's is used.
      *
      * @param functions     the ruleset's custom functions
      * @param jarProviders  the providers of the ruleset's {@code functionJars} (see {@link FunctionJars})
@@ -96,14 +102,22 @@ class FunctionRegistry {
         for (FunctionProvider provider : custom) {
             add(resolved, provider, declared);
         }
-        // A function the ruleset declares itself keeps its name: a jar, which may come from a
-        // ruleset it extends, doesn't replace it
+        // A function declared in functions, by the ruleset or one it extends, keeps its name: a
+        // jar's, which runs unsandboxed, doesn't replace it
         Set<String> declaredNames = new HashSet<>();
         declared.forEach(function -> declaredNames.add(function.functionName()));
         for (FunctionProvider provider : jarProviders) {
             for (RuleFunction function : provider.functions(declared)) {
-                if (!declaredNames.contains(function.name())) {
-                    resolved.put(function.name(), function);
+                if (declaredNames.contains(function.name())) {
+                    LOGGER.warn("The ruleset declares {} in its functions: the function of the same"
+                            + " name of a function jar is not used", function.name());
+                    continue;
+                }
+                RuleFunction replaced = resolved.put(function.name(), function);
+                if (function instanceof FunctionJars.GuardedFunction last
+                        && replaced instanceof FunctionJars.GuardedFunction first) {
+                    LOGGER.warn("Two function jars have a function {}: the one of {} is used, not the"
+                            + " one of {}", function.name(), last.jar(), first.jar());
                 }
             }
         }
