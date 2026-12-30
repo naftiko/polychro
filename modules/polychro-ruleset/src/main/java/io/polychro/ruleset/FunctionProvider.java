@@ -79,7 +79,8 @@ public interface FunctionProvider {
      * @param functionsDir   the ruleset's custom-functions directory, or {@code null} if undeclared
      * @param functionNames  the function names declared by the ruleset (never {@code null}). In a
      *                       ruleset composed through {@code extends}, a function of an extended
-     *                       ruleset whose name is taken can come as {@code name@<extends ref>}: its
+     *                       ruleset whose name is taken, or whose ruleset is extended with
+     *                       {@code off}, can come as {@code name@<extends ref>}: its
      *                       declared name is the text before the first {@code @}, and the
      *                       {@link RuleFunction} returned for it must be named
      *                       {@code name@<extends ref>} as given, which is what the rules of that

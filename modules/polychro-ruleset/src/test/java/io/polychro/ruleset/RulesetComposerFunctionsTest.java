@@ -13,15 +13,20 @@
  */
 package io.polychro.ruleset;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -335,5 +340,133 @@ class RulesetComposerFunctionsTest {
 
         assertEquals("shared@../b/b.yml", functionOf(composed, "b-rule"),
                 "a Python function is not the JavaScript one, even with the same text");
+    }
+
+    @Test
+    void composeShouldQualifyTheFunctionsOfAParentTurnedOff(@TempDir Path root)
+            throws IOException {
+        ruleset(root.resolve("a"), "a.yml", RULE_USING_SHARED.formatted("a-rule"), "shared");
+        ruleset(root.resolve("b"), "b.yml", RULE_USING_SHARED.formatted("b-rule"), "shared");
+        Path child = ruleset(root.resolve("child"), "child.yml", """
+                extends: [["../a/a.yml", "off"], ../b/b.yml]
+                rules:
+                  child-rule:
+                    given: $
+                    then:
+                      function: shared
+                """);
+
+        Ruleset composed = compose(child);
+
+        assertEquals("shared@../a/a.yml", functionOf(composed, "a-rule"));
+        assertTrue(sourceOf(composed, "shared@../a/a.yml").endsWith("// a\n"));
+        assertEquals("shared", functionOf(composed, "child-rule"));
+        assertTrue(sourceOf(composed, "shared").endsWith("// b\n"),
+                "the child's rule runs the function of the parent that is on, not the one turned off");
+    }
+
+    @Test
+    void composeShouldNotLetAParentTurnedOffOverrideABuiltin(@TempDir Path root)
+            throws IOException {
+        ruleset(root.resolve("parent"), "parent.yml", """
+                functionsDir: ./functions
+                functions: [truthy]
+                rules:
+                  parent-rule:
+                    given: $
+                    then:
+                      function: truthy
+                """, "truthy");
+        Path child = ruleset(root.resolve("child"), "child.yml", """
+                extends: [["../parent/parent.yml", "off"]]
+                rules:
+                  child-rule:
+                    given: $
+                    then:
+                      function: truthy
+                """);
+
+        Ruleset composed = compose(child);
+
+        assertEquals(List.of("truthy@../parent/parent.yml"),
+                composed.functions().stream().map(Function::functionName).toList());
+        assertEquals("truthy", functionOf(composed, "child-rule"), "the child's rule keeps the built-in");
+    }
+
+    @Test
+    void composeShouldKeepOneQualifiedFunctionWhenTwoLaterParentsHaveTheSameFile(
+            @TempDir Path root) throws IOException {
+        ruleset(root.resolve("a"), "a.yml", RULE_USING_SHARED.formatted("a-rule"), "shared");
+        for (String name : List.of("b", "c")) {
+            Path dir = root.resolve(name);
+            Files.createDirectories(dir.resolve("functions"));
+            Files.writeString(dir.resolve("functions/shared.js"),
+                    "export default function f() { return []; } // b and c\n");
+            Files.writeString(dir.resolve(name + ".yml"), RULE_USING_SHARED.formatted(name + "-rule"));
+        }
+        Path child = ruleset(root.resolve("child"), "child.yml",
+                "extends: [../a/a.yml, ../b/b.yml, ../c/c.yml]\n");
+
+        Ruleset composed = compose(child);
+
+        assertEquals(List.of("shared", "shared@../b/b.yml"),
+                composed.functions().stream().map(Function::functionName).toList());
+        assertEquals("shared@../b/b.yml", functionOf(composed, "c-rule"),
+                "c's rule runs the identical function kept for b");
+    }
+
+    @Test
+    void replacedBuiltinsShouldNameTheParentFunctionsThatTakeABuiltinName() {
+        Function truthy = new Function("truthy.js", "truthy", "parent");
+        Function cel = new Function("cel.js", "cel", "parent");
+        Function other = new Function("other.js", "other", "parent");
+        Function own = new Function("falsy.js", "falsy", "child");
+        Map<String, Function> merged = new LinkedHashMap<>();
+        for (Function function : List.of(own, truthy, other, cel)) {
+            merged.put(function.functionName(), function);
+        }
+
+        List<String> replaced = RulesetComposer.replacedBuiltins(merged, List.of(own),
+                List.of(new BuiltinProvider("cel")));
+
+        assertEquals(List.of("truthy", "cel"), replaced,
+                "a function the ruleset declares itself replaces a built-in on purpose");
+    }
+
+    @Test
+    void builtinNamesShouldAddTheFunctionsOfBuiltinProvidersOnly() {
+        FunctionProvider custom = new FunctionProvider() {
+            @Override
+            public List<RuleFunction> functions(List<Function> functions) {
+                return List.of(new NamedFunction("custom"));
+            }
+        };
+
+        Set<String> names =
+                FunctionRegistry.builtinNames(List.of(new BuiltinProvider("cel"), custom));
+
+        assertTrue(names.contains("truthy"));
+        assertTrue(names.contains("cel"));
+        assertFalse(names.contains("custom"), names.toString());
+    }
+
+    private record BuiltinProvider(String name) implements FunctionProvider {
+        @Override
+        public boolean isBuiltin() {
+            return true;
+        }
+
+        @Override
+        public List<RuleFunction> functions(List<Function> functions) {
+            return List.of(new NamedFunction(name));
+        }
+    }
+
+    private record NamedFunction(String name) implements RuleFunction {
+        @Override
+        public List<String> evaluate(JsonNode targetNode,
+                Map<String, Object> options) {
+            return List.of();
+        }
     }
 }
