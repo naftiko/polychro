@@ -17,6 +17,7 @@ import static io.polychro.ruleset.FunctionJarFixture.jar;
 import static io.polychro.ruleset.FunctionJarFixture.provider;
 import static io.polychro.ruleset.FunctionJarFixture.providerWithFunctions;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -27,6 +28,8 @@ import io.polychro.spi.Diagnostic;
 import io.polychro.spi.Document;
 import io.polychro.spi.ValidatorConfig;
 import java.io.IOException;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -63,6 +66,88 @@ class FunctionJarsTest {
                 () -> FunctionJars.load(List.of(dir.resolve("rules.jar")), false));
 
         assertTrue(e.getMessage().contains("--allow-function-jars"), e.getMessage());
+        assertTrue(e.getMessage().contains("A config file can't allow them"), e.getMessage());
+    }
+
+    /** A jar's class loader that says whether it was closed. */
+    private static final class ClosableLoader extends URLClassLoader {
+
+        private final boolean failsToClose;
+        private boolean closed;
+
+        ClosableLoader(Path jar, boolean failsToClose) {
+            super(new URL[] {FunctionJars.url(jar)}, FunctionJars.class.getClassLoader());
+            this.failsToClose = failsToClose;
+        }
+
+        @Override
+        public void close() throws IOException {
+            closed = true;
+            super.close();
+            if (failsToClose) {
+                throw new IOException("still in use");
+            }
+        }
+    }
+
+    @Test
+    void loadShouldCloseTheLoaderWhenAProviderDoesNotLoad() throws IOException {
+        Path jar = jar(dir, "newer.jar", provider("Newer", "newer", "return List.of();"), "Newer",
+                true, true);
+        ClosableLoader loader = new ClosableLoader(jar, false);
+
+        assertThrows(FunctionJarException.class, () -> FunctionJars.load(jar, loader));
+
+        assertTrue(loader.closed);
+    }
+
+    @Test
+    void loadShouldCloseTheLoaderWhenTheJarDeclaresNoProvider() throws IOException {
+        Path jar = jar(dir, "plain.jar", provider("Plain", "plain", "return List.of();"), "Plain",
+                false, false);
+        ClosableLoader loader = new ClosableLoader(jar, false);
+
+        assertThrows(RulesetParseException.class, () -> FunctionJars.load(jar, loader));
+
+        assertTrue(loader.closed);
+    }
+
+    @Test
+    void loadShouldStillNameTheJarWhenTheLoaderDoesNotClose() throws IOException {
+        Path jar = jar(dir, "newer.jar", provider("Newer", "newer", "return List.of();"), "Newer",
+                true, true);
+
+        FunctionJarException e = assertThrows(FunctionJarException.class,
+                () -> FunctionJars.load(jar, new ClosableLoader(jar, true)));
+
+        assertEquals("still in use", e.getSuppressed()[0].getMessage());
+    }
+
+    @Test
+    void loadShouldKeepTheLoaderOpenWhenTheJarLoads() throws IOException {
+        Path jar = FunctionJarFixture.noTodoJar(dir);
+
+        try (ClosableLoader loader = new ClosableLoader(jar, false)) {
+            FunctionJars.load(jar, loader);
+
+            assertFalse(loader.closed);
+        }
+    }
+
+    @Test
+    void loadShouldSayWhenPolychroHasTheProviderClassOfTheJarAlready() throws IOException {
+        Path jar = jar(dir, "twice.jar", provider("Twice", "twice", "return List.of();"), "Twice",
+                true, false);
+
+        try (URLClassLoader polychro = new URLClassLoader(new URL[] {FunctionJars.url(jar)},
+                FunctionJars.class.getClassLoader());
+                URLClassLoader loader = new URLClassLoader(new URL[] {FunctionJars.url(jar)}, polychro)) {
+            RulesetParseException e = assertThrows(RulesetParseException.class,
+                    () -> FunctionJars.load(jar, loader));
+
+            assertTrue(e.getMessage().contains("Polychro has a class of the same name as demo.Twice"),
+                    e.getMessage());
+        }
     }
 
     @Test
@@ -248,6 +333,37 @@ class FunctionJarsTest {
                 List.of(giving("testCustomFunction")));
 
         assertEquals(List.of(), evaluate(registry, "testCustomFunction"));
+    }
+
+    @Test
+    void composeShouldKeepAParentsDeclaredFunctionOverAJarFunctionOfTheChild() throws IOException {
+        Files.createDirectories(dir.resolve("base"));
+        file("base/testCustomFunction.js", "export default () => [];");
+        file("base/base.yml", "functionsDir: .\nfunctions: [testCustomFunction]\nrules: {}\n");
+        jar(dir, "child.jar", provider("Child", "testCustomFunction", "return List.of(\"jar\");"),
+                "Child", true, false);
+        Path child = file("child.yml",
+                "extends: [base/base.yml]\nfunctionJars:\n  - child.jar\nrules: {}\n");
+
+        Ruleset composed = new RulesetComposer(new RulesetParser())
+                .compose(new RulesetParser().parse(child), dir, child.toString());
+        FunctionRegistry registry = FunctionRegistry.withFunctionJars(composed.functions(),
+                FunctionJars.load(composed.functionJars(), true));
+
+        assertEquals(List.of(), evaluate(registry, "testCustomFunction"));
+    }
+
+    @Test
+    void withFunctionJarsShouldKeepTheLastJarsFunctionWhenTwoHaveTheSameName() throws IOException {
+        Path first = jar(dir, "a.jar", provider("Rules", "same", "return List.of(\"a\");"), "Rules",
+                true, false);
+        Path second = jar(dir, "b.jar", provider("Rules", "same", "return List.of(\"b\");"), "Rules",
+                true, false);
+
+        FunctionRegistry registry = FunctionRegistry.withFunctionJars(List.of(),
+                FunctionJars.load(List.of(first, second), true));
+
+        assertEquals(List.of("b"), evaluate(registry, "same"));
     }
 
     // --- Parsing and composing ---

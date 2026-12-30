@@ -325,6 +325,36 @@ class LintCommandTest {
     }
 
     @Test
+    void lintShouldLoadTheFunctionJarsOfAConfigFileWithTheFlag() throws Exception {
+        Path rules = createFile("rules.yml", "functionJars:\n  - missing.jar\nrules: {}\n");
+        Path config = createFile("polychro.yml", "config:\n  ruleset:\n    rulesetPath: " + rules + "\n");
+        Path file = createFile("doc.yml", "name: x\n");
+        java.io.StringWriter err = new java.io.StringWriter();
+        picocli.CommandLine cli = PolychroCli.buildCommandLine();
+        cli.setErr(new java.io.PrintWriter(err));
+
+        int exitCode = cli.execute("lint", "--allow-function-jars", "--config", config.toString(),
+                file.toString());
+
+        assertEquals(2, exitCode);
+        assertTrue(err.toString().contains("functionJars: no such file"), err.toString());
+        assertFalse(err.toString().contains("does nothing"), err.toString());
+    }
+
+    @Test
+    void lintShouldWarnWhenAConfigFileHasNoRulesetForTheFlag() throws Exception {
+        Path config = createFile("polychro.yml", "validators: []\n");
+        Path file = createFile("doc.yml", "name: x\n");
+        java.io.StringWriter err = new java.io.StringWriter();
+        picocli.CommandLine cli = PolychroCli.buildCommandLine();
+        cli.setErr(new java.io.PrintWriter(err));
+
+        cli.execute("lint", "--allow-function-jars", "--config", config.toString(), file.toString());
+
+        assertTrue(err.toString().contains("--allow-function-jars does nothing"), err.toString());
+    }
+
+    @Test
     void buildConfigFromFlagsShouldDefaultToJsonSchemaWhenFlagNotProvided() {
         LintCommand command = new LintCommand();
 
