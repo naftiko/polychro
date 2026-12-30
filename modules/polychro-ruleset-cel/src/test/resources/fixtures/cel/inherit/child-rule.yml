@@ -1,0 +1,9 @@
+extends: parent.yml
+rules:
+  child-guards-are-cel:
+    description: A rule of the child that calls cel gets the parent's own cel, not the built-in.
+    message: "{{error}}"
+    severity: error
+    given: $.steps[*].onlyIf
+    then:
+      function: cel

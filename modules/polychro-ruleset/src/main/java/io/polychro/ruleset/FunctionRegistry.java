@@ -16,6 +16,7 @@ package io.polychro.ruleset;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -122,6 +123,23 @@ class FunctionRegistry {
             }
         }
         return new FunctionRegistry(resolved);
+    }
+
+    /**
+     * The names of the built-in functions: the core ones and those of the built-in providers
+     * ({@link FunctionProvider#isBuiltin()}), such as {@code cel}.
+     *
+     * @param providers  the function providers, as {@link ServiceLoader} finds them
+     * @return the names a ruleset's function replaces when it takes one of them
+     */
+    static Set<String> builtinNames(Iterable<FunctionProvider> providers) {
+        Set<String> names = new LinkedHashSet<>(BuiltinFunctions.names());
+        for (FunctionProvider provider : providers) {
+            if (provider.isBuiltin()) {
+                provider.functions(List.of()).forEach(function -> names.add(function.name()));
+            }
+        }
+        return names;
     }
 
     private static void add(Map<String, RuleFunction> resolved, FunctionProvider provider,

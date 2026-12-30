@@ -21,13 +21,19 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.ServiceLoader;
 import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Resolves ruleset inheritance ({@code extends}) by loading base rulesets,
  * merging rules, and detecting circular references.
  */
 class RulesetComposer {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(RulesetComposer.class);
 
     /**
      * Classpath base under which bundled rulesets are packaged (mirrors
@@ -55,6 +61,9 @@ class RulesetComposer {
     private static final String SPECTRAL_PREFIX = "spectral:";
     private static final String POLYCHRO_PREFIX = "polychro:";
 
+    /** Separates a function name from the ruleset that qualifies it; refused in declared names. */
+    static final String QUALIFIER = "@";
+
     private final RulesetParser parser;
 
     RulesetComposer(RulesetParser parser) {
@@ -73,7 +82,7 @@ class RulesetComposer {
     Ruleset compose(Ruleset ruleset, Path baseDir) {
         LinkedHashSet<String> visited = new LinkedHashSet<>();
         // If called from a file-based parse, we don't know the source path here
-        return compose(ruleset, baseDir, visited);
+        return compose(ruleset, baseDir, visited, true);
     }
 
     Ruleset compose(Ruleset ruleset, Path baseDir, String sourcePath) {
@@ -81,7 +90,7 @@ class RulesetComposer {
         if (sourcePath != null) {
             visited.add(Path.of(sourcePath).normalize().toString());
         }
-        return compose(ruleset, baseDir, visited);
+        return compose(ruleset, baseDir, visited, true);
     }
 
     /**
@@ -93,17 +102,33 @@ class RulesetComposer {
      * @throws RulesetParseException if a circular extends is detected
      */
     Ruleset compose(Ruleset ruleset) {
-        return compose(ruleset, Path.of("."), new LinkedHashSet<>());
+        return compose(ruleset, Path.of("."), new LinkedHashSet<>(), true);
     }
 
-    private Ruleset compose(Ruleset ruleset, Path baseDir, Set<String> visited) {
+    /**
+     * @param top whether {@code ruleset} is the one being composed rather than one it extends:
+     *            a parent's function that replaces a built-in is reported once, for the whole
+     *            composition
+     */
+    private Ruleset compose(Ruleset ruleset, Path baseDir, Set<String> visited, boolean top) {
         if (ruleset.extendsRefs().isEmpty()) {
             return ruleset;
         }
 
         Map<String, Rule> mergedRules = new LinkedHashMap<>();
-        // Inherited rules still call their ruleset's custom functions, so the parents' functions
-        // are kept too; a child's function overrides a parent's of the same name, as its rules do.
+        // Custom functions of every extended ruleset are kept (naftiko/polychro#257). Each Function
+        // carries the source read from its own ruleset's functionsDir. A parent's function whose
+        // name is taken by a different function of an earlier parent is kept as `name@ref` (the
+        // extends reference as written), and that parent's rules are pointed at it: each
+        // inherited rule runs its own ruleset's function. A parent's function named like a
+        // built-in keeps its name and overrides the built-in, as a ruleset's own function does
+        // (FunctionRegistry), with a warning. A parent turned off (`["ref", "off"]`) contributes
+        // no plain name: each of its functions is kept as `name@ref`, so it neither serves the
+        // child's rules nor replaces a built-in. A function identical to one already kept, under
+        // its plain or a qualified name, is kept once. A function the child declares replaces every ancestor's function of
+        // the same name, qualified or not, as a child rule replaces a parent rule. A rule the
+        // child redefines, or an `overrides` rule, calls a name as the composed ruleset holds it:
+        // the first parent's function of that name, not a qualified one.
         Map<String, Function> mergedFunctions = new LinkedHashMap<>();
         // The jars of every ruleset extended, so their functions back the rules inherited
         Set<Path> functionJars = new LinkedHashSet<>();
@@ -129,7 +154,7 @@ class RulesetComposer {
             // parent directory used to resolve any FURTHER extends inside it is irrelevant; fall
             // back to the current baseDir rather than null.
             Path parentDir = bundled ? baseDir : resolveParentDir(ref, baseDir);
-            Ruleset composedParent = compose(parent, parentDir, newVisited);
+            Ruleset composedParent = compose(parent, parentDir, newVisited, false);
 
             // Merge parent rules (earlier parents have lower priority). Rules that don't declare
             // their own `formats` are implicitly gated by the parent ruleset's top-level `formats`
@@ -153,13 +178,33 @@ class RulesetComposer {
                 parentRules = applyExtendsSeverity(parentRules, severity);
             }
 
-            mergedRules.putAll(parentRules);
-            composedParent.functions().forEach(fn -> mergedFunctions.put(fn.functionName(), fn));
+            Map<String, String> renames = mergeParentFunctions(composedParent.functions(), ref,
+                    "off".equalsIgnoreCase(severity), mergedFunctions);
+            mergedRules.putAll(renameFunctions(parentRules, renames));
             functionJars.addAll(composedParent.functionJars());
         }
         functionJars.addAll(ruleset.functionJars());
 
-        ruleset.functions().forEach(fn -> mergedFunctions.put(fn.functionName(), fn));
+        for (Function function : ruleset.functions()) {
+            String name = function.functionName();
+            mergedFunctions.put(name, function);
+            Map<String, String> unqualify = new LinkedHashMap<>();
+            for (String qualified : List.copyOf(mergedFunctions.keySet())) {
+                if (qualified.startsWith(name + QUALIFIER)) {
+                    mergedFunctions.remove(qualified);
+                    unqualify.put(qualified, name);
+                }
+            }
+            mergedRules = renameFunctions(mergedRules, unqualify);
+        }
+        if (top) {
+            for (String name : replacedBuiltins(mergedFunctions, ruleset.functions(),
+                    ServiceLoader.load(FunctionProvider.class))) {
+                LOGGER.warn("A ruleset this one extends declares a function {}: it replaces the"
+                        + " built-in of that name for every rule, those of the other rulesets"
+                        + " included", name);
+            }
+        }
 
         // Child rules override parent rules by name
         for (Map.Entry<String, Rule> entry : ruleset.rules().entrySet()) {
@@ -187,6 +232,116 @@ class RulesetComposer {
                 Map.of(),
                 List.copyOf(functionJars)
         );
+    }
+
+    /**
+     * Adds a parent's functions to {@code merged}. A function identical to one already kept, under
+     * its plain name or a qualified one (the same ruleset reached twice, or the same file in two
+     * rulesets), is not added again: that parent's rules call the one kept. A function of a name
+     * not yet taken is added as is, unless its parent is turned {@code off}. A function whose name
+     * is taken by a different function, or whose parent is {@code off}, is added under
+     * {@code name@ref} instead, with {@code #2}, {@code #3}... after it if two parents written
+     * alike still collide.
+     *
+     * @param off whether the parent's rules are all turned off by its extends entry, so that its
+     *            functions take no plain name
+     * @return the renames to apply to that parent's rules, from plain to qualified name
+     */
+    static Map<String, String> mergeParentFunctions(List<Function> functions, String ref,
+            boolean off, Map<String, Function> merged) {
+        Map<String, String> renames = new LinkedHashMap<>();
+        for (Function function : functions) {
+            String name = function.functionName();
+            String kept = keptAs(merged, name, function);
+            if (kept != null) {
+                if (!kept.equals(name)) {
+                    renames.put(name, kept);
+                }
+                continue;
+            }
+            if (!off && !merged.containsKey(name)) {
+                merged.put(name, function);
+                continue;
+            }
+            String base = name + QUALIFIER + ref;
+            String qualified = base;
+            for (int n = 2; merged.containsKey(qualified); n++) {
+                qualified = base + "#" + n;
+            }
+            merged.put(qualified, new Function(function.filename(), qualified, function.sourceCode()));
+            renames.put(name, qualified);
+        }
+        return renames;
+    }
+
+    /**
+     * @return the name under which a function identical to {@code function} is already kept, its
+     *         plain {@code name} first, then a qualified {@code name@...}; {@code null} if none
+     */
+    private static String keptAs(Map<String, Function> merged, String name, Function function) {
+        Function plain = merged.get(name);
+        if (plain != null && sameFunction(plain, function)) {
+            return name;
+        }
+        for (Map.Entry<String, Function> entry : merged.entrySet()) {
+            if (entry.getKey().startsWith(name + QUALIFIER) && sameFunction(entry.getValue(), function)) {
+                return entry.getKey();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The functions of the extended rulesets that keep the name of a built-in, and so replace the
+     * built-in for every rule of the composed ruleset, the rules of the other rulesets included.
+     * A function the ruleset declares itself is not one of them.
+     *
+     * @param merged     the composed functions, by name
+     * @param own        the functions the ruleset declares itself
+     * @param providers  the function providers, for the names of the built-ins they bring
+     * @return the names of those functions
+     */
+    static List<String> replacedBuiltins(Map<String, Function> merged, List<Function> own,
+            Iterable<FunctionProvider> providers) {
+        List<String> replaced = new ArrayList<>();
+        Set<String> builtins = null;
+        for (Map.Entry<String, Function> entry : merged.entrySet()) {
+            if (own.contains(entry.getValue())) {
+                continue;
+            }
+            if (builtins == null) {
+                builtins = FunctionRegistry.builtinNames(providers);
+            }
+            if (builtins.contains(entry.getKey())) {
+                replaced.add(entry.getKey());
+            }
+        }
+        return replaced;
+    }
+
+    private static boolean sameFunction(Function a, Function b) {
+        return Objects.equals(a.sourceCode(), b.sourceCode()) && Objects.equals(a.filename(), b.filename());
+    }
+
+    /** Points the actions of {@code rules} that call a renamed function at its new name. */
+    private static Map<String, Rule> renameFunctions(Map<String, Rule> rules, Map<String, String> renames) {
+        if (renames.isEmpty()) {
+            return rules;
+        }
+        Map<String, Rule> result = new LinkedHashMap<>();
+        for (Map.Entry<String, Rule> entry : rules.entrySet()) {
+            Rule rule = entry.getValue();
+            List<RuleAction> actions = new ArrayList<>(rule.then().size());
+            for (RuleAction action : rule.then()) {
+                String renamed = renames.get(action.functionName());
+                actions.add(renamed == null ? action
+                        : new RuleAction(action.field(), renamed, action.functionOptions()));
+            }
+            result.put(entry.getKey(), new Rule(rule.name(), rule.message(), rule.description(),
+                    rule.severity(), rule.recommended(), rule.formats(), rule.documentationUrl(),
+                    rule.given(), actions));
+        }
+        return result;
     }
 
     private Ruleset loadParent(String ref, Path baseDir) {
