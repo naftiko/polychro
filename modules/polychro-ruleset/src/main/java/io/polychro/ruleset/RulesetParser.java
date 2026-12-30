@@ -14,6 +14,7 @@
 package io.polychro.ruleset;
 
 import com.fasterxml.jackson.core.JsonLocation;
+import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -27,11 +28,15 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOError;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -474,7 +479,7 @@ public class RulesetParser {
                     JsonNode options = action.get("functionOptions");
                     JsonNode resolved = resolveDocuments(options, rule.getKey(), "functionOptions",
                             source, documentBase);
-                    if (options.has(DOCUMENT_KEY) && !resolved.isObject()) {
+                    if (isDocumentReference(options) && !resolved.isObject()) {
                         throw documentError(rule.getKey(), "functionOptions",
                                 options.get(DOCUMENT_KEY).asText(), "must hold a mapping of options");
                     }
@@ -487,18 +492,15 @@ public class RulesetParser {
     private JsonNode resolveDocuments(JsonNode node, String rule, String where, RulesetSource source,
             String documentBase) {
         if (node.isObject()) {
-            if (node.has(DOCUMENT_KEY)) {
-                JsonNode path = node.get(DOCUMENT_KEY);
-                if (node.size() != 1 || !path.isTextual()) {
-                    throw new RulesetParseException("Rule '" + rule + "', " + where + ": "
-                            + DOCUMENT_KEY + " must be the only key of its object, with a file path"
-                            + " as its value (write " + ESCAPED_DOCUMENT_KEY + " for a literal key)");
-                }
-                return readDocument(path.asText(), rule, where, source, documentBase);
+            if (isDocumentReference(node)) {
+                return readDocument(node.get(DOCUMENT_KEY).asText(), rule, where, source, documentBase);
             }
+            // Only an object whose one key is $$document needs the escape: any other object,
+            // $document or $$document among other keys included, goes to the function as written
+            boolean escaped = node.size() == 1 && node.has(ESCAPED_DOCUMENT_KEY);
             ObjectNode resolved = YAML_MAPPER.createObjectNode();
             for (var field : node.properties()) {
-                String key = ESCAPED_DOCUMENT_KEY.equals(field.getKey()) ? DOCUMENT_KEY : field.getKey();
+                String key = escaped ? DOCUMENT_KEY : field.getKey();
                 resolved.set(key, resolveDocuments(field.getValue(), rule, where + "." + field.getKey(),
                         source, documentBase));
             }
@@ -516,6 +518,18 @@ public class RulesetParser {
     }
 
     /**
+     * A reference is an object whose only key is {@code $document}, with a string value: any other
+     * object is an option value like the others, so the options of an existing ruleset keep their
+     * meaning.
+     */
+    private static boolean isDocumentReference(JsonNode node) {
+        return node.size() == 1 && node.has(DOCUMENT_KEY) && node.get(DOCUMENT_KEY).isTextual();
+    }
+
+    /** The largest file a {@code $document} reads, so that a huge file can't exhaust the memory. */
+    static final int MAX_DOCUMENT_BYTES = 8 * 1024 * 1024;
+
+    /**
      * Reads the file a {@code $document} names. On the file system it must stay, once symbolic
      * links are resolved, inside the declaring ruleset's directory or the working directory: a
      * ruleset can read the project's files, not the rest of the machine. A message names the
@@ -526,37 +540,17 @@ public class RulesetParser {
             String documentBase) {
         String content;
         if (source == RulesetSource.CLASSPATH) {
+            String resource = classpathResource(documentBase, path);
+            if (resource == null) {
+                throw documentError(rule, where, path, "is outside the ruleset's classpath directory");
+            }
             try {
-                content = FileUtils.getFileContentFromClasspath(classpathResource(documentBase + "/" + path));
+                content = FileUtils.getFileContentFromClasspath(resource);
             } catch (IOException e) {
                 throw documentError(rule, where, path, "is not found on the classpath");
             }
         } else {
-            Path file;
-            try {
-                file = Path.of(documentBase).resolve(path).toAbsolutePath().normalize();
-            } catch (InvalidPathException | IOError e) {
-                // IOError: a drive-relative path (Z:x) on a drive that is not mapped.
-                throw documentError(rule, where, path, "is not a valid path");
-            }
-            try {
-                // Checked twice: on the path as written, before any file system access (no lookup
-                // of a remote share or an outside file), then once symbolic links are resolved.
-                List<Path> allowed = List.of(Path.of(documentBase).toAbsolutePath().normalize(),
-                        Path.of(documentBase).toRealPath(), Path.of("").toAbsolutePath(),
-                        Path.of("").toRealPath());
-                requireInside(file, allowed, rule, where, path);
-                if (!Files.exists(file)) {
-                    throw documentError(rule, where, path, "is not found");
-                }
-                Path real = file.toRealPath();
-                requireInside(real, allowed, rule, where, path);
-                content = StandardCharsets.UTF_8.newDecoder()
-                        .decode(ByteBuffer.wrap(Files.readAllBytes(real))).toString();
-            } catch (IOException e) {
-                throw documentError(rule, where, path,
-                        "cannot be read (a directory, not readable, or not UTF-8)");
-            }
+            content = readDocumentFile(path, rule, where, documentBase);
         }
         if (content.startsWith(BYTE_ORDER_MARK)) {
             content = content.substring(1);
@@ -564,19 +558,116 @@ public class RulesetParser {
         JsonNode document;
         try {
             boolean json = path.toLowerCase(Locale.ROOT).endsWith(".json");
-            document = (json ? JSON_MAPPER : YAML_MAPPER).readTree(content);
-        } catch (JsonProcessingException e) {
-            // A size or depth limit has no location; neither message includes the file's content.
-            JsonLocation location = e.getLocation();
-            throw documentError(rule, where, path, "is not valid YAML or JSON" + (location == null
-                    ? " (" + e.getOriginalMessage() + ")"
-                    : " (line " + location.getLineNr() + ", column " + location.getColumnNr() + ")"));
+            document = json ? JSON_MAPPER.readTree(content) : readSingleYamlDocument(content);
+        } catch (MultipleDocumentsException e) {
+            throw documentError(rule, where, path, "holds more than one YAML document");
+        } catch (IOException e) {
+            throw documentError(rule, where, path, parseFailure(e));
         }
-        if (document.isMissingNode() || document.isNull()) {
+        if (document == null || document.isMissingNode() || document.isNull()) {
             throw documentError(rule, where, path, "is empty");
         }
         return document;
     }
+
+    /**
+     * Reads a file of the file system for a {@code $document}. It must stay, once symbolic links
+     * are resolved, inside the declaring ruleset's directory or the working directory. Until the
+     * resolved path is known to be inside them, every failure gives the same message, so that a
+     * ruleset can't tell a missing outside file from an existing one. Once it is, the message says
+     * what is wrong with the file.
+     */
+    private static String readDocumentFile(String path, String rule, String where,
+            String documentBase) {
+        Path file;
+        try {
+            file = Path.of(documentBase).resolve(path).toAbsolutePath().normalize();
+        } catch (InvalidPathException | IOError e) {
+            // IOError: a drive-relative path (Z:x) on a drive that is not mapped.
+            throw documentError(rule, where, path, "is not a valid path");
+        }
+        // Checked on the path as written first, before any file system access: no lookup of a
+        // remote share or an outside file
+        Path base = Path.of(documentBase).toAbsolutePath().normalize();
+        Path workingDirectory = Path.of("").toAbsolutePath();
+        requireInside(file, List.of(base, workingDirectory), rule, where, path);
+        Path real;
+        try {
+            List<Path> allowed = List.of(base, base.toRealPath(), workingDirectory,
+                    workingDirectory.toRealPath());
+            real = file.toRealPath();
+            requireInside(real, allowed, rule, where, path);
+        } catch (IOException | RulesetParseException e) {
+            throw documentError(rule, where, path, NOT_FOUND);
+        }
+        if (!Files.isRegularFile(real)) {
+            throw documentError(rule, where, path, "is not a regular file");
+        }
+        byte[] bytes;
+        try (InputStream in = Files.newInputStream(real)) {
+            bytes = in.readNBytes(MAX_DOCUMENT_BYTES + 1);
+        } catch (IOException e) {
+            throw documentError(rule, where, path, readFailure(e));
+        }
+        if (bytes.length > MAX_DOCUMENT_BYTES) {
+            throw documentError(rule, where, path,
+                    "is larger than " + MAX_DOCUMENT_BYTES / (1024 * 1024) + " MiB");
+        }
+        try {
+            return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
+        } catch (CharacterCodingException e) {
+            throw documentError(rule, where, path, "is not UTF-8");
+        }
+    }
+
+    /**
+     * @return why a document did not parse: the line and column, or for a size or depth limit,
+     *         which has no location, the parser's message. Neither includes the file's content.
+     */
+    static String parseFailure(IOException e) {
+        if (!(e instanceof JsonProcessingException parse)) {
+            return "is not valid YAML or JSON (" + e.getClass().getSimpleName() + ")";
+        }
+        JsonLocation location = parse.getLocation();
+        return "is not valid YAML or JSON" + (location == null
+                ? " (" + parse.getOriginalMessage() + ")"
+                : " (line " + location.getLineNr() + ", column " + location.getColumnNr() + ")");
+    }
+
+    /** @return why a file inside the allowed directories could not be read */
+    static String readFailure(IOException e) {
+        if (e instanceof AccessDeniedException) {
+            return "is not readable (permission denied)";
+        }
+        if (e instanceof NoSuchFileException) {
+            return "is not found (deleted while being read)";
+        }
+        return "cannot be read (" + e.getClass().getSimpleName() + ")";
+    }
+
+    /** A YAML file with a second document, whose content would otherwise be dropped silently. */
+    private static final class MultipleDocumentsException extends Exception {
+        private static final long serialVersionUID = 1L;
+    }
+
+    /**
+     * Parses YAML that must hold one document at most: {@code readTree} would return the first
+     * document of a file with {@code ---} separators and drop the others.
+     */
+    private static JsonNode readSingleYamlDocument(String content)
+            throws IOException, MultipleDocumentsException {
+        try (JsonParser parser = YAML_MAPPER.createParser(content)) {
+            JsonNode first = YAML_MAPPER.readTree(parser);
+            // A token after the first document starts a second one
+            if (parser.nextToken() != null) {
+                throw new MultipleDocumentsException();
+            }
+            return first;
+        }
+    }
+
+    private static final String NOT_FOUND =
+            "is not found in the ruleset's directory or the working directory";
 
     private static final String BYTE_ORDER_MARK = "\uFEFF";
     private static final String OUTSIDE = "is outside the ruleset's directory and the working directory";
@@ -594,12 +685,31 @@ public class RulesetParser {
                 + path + "' " + reason);
     }
 
-    /** Resolves the {@code ..} and {@code .} segments of a classpath resource path. */
-    private static String classpathResource(String path) {
+    /**
+     * Resolves a {@code $document} path against the classpath directory of a bundled ruleset,
+     * {@code ..} and {@code .} segments included.
+     *
+     * @return the resource path, or {@code null} if it climbs above the classpath root or ends
+     *         outside {@code documentBase}: a bundled ruleset reads its own files, not the
+     *         application's configuration or another jar's resources
+     */
+    static String classpathResource(String documentBase, String path) {
+        String base = normalizeClasspath(documentBase);
+        String resource = base == null ? null : normalizeClasspath(documentBase + "/" + path);
+        if (resource == null || !resource.startsWith(base.endsWith("/") ? base : base + "/")) {
+            return null;
+        }
+        return resource;
+    }
+
+    /** @return the path without {@code ..} and {@code .} segments, or {@code null} if it climbs above the root */
+    private static String normalizeClasspath(String path) {
         Deque<String> segments = new ArrayDeque<>();
         for (String segment : path.split("/")) {
             if (segment.equals("..")) {
-                segments.pollLast();
+                if (segments.pollLast() == null) {
+                    return null;
+                }
             } else if (!segment.isEmpty() && !segment.equals(".")) {
                 segments.addLast(segment);
             }

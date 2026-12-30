@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -45,6 +46,29 @@ class RulesetDocumentOptionsTest {
         Files.createDirectories(file.getParent());
         Files.writeString(file, content);
         return file;
+    }
+
+    /**
+     * The refusals below need a directory outside the working directory, which is always allowed:
+     * a temporary directory under it (as with {@code -Djava.io.tmpdir=target/tmp}) would let the
+     * file be read, and the test pass or fail for the wrong reason.
+     */
+    private static void assumeOutsideWorkingDirectory(Path root) throws IOException {
+        Assumptions.assumeFalse(root.toRealPath().startsWith(Path.of("").toRealPath()),
+                "the temporary directory is inside the working directory");
+    }
+
+    /** A fresh directory inside the working directory, whichever directory the tests run from. */
+    private static Path workingDirectoryFolder() throws IOException {
+        return Files.createTempDirectory(Path.of("").toAbsolutePath(), "document-options-test-");
+    }
+
+    private static void deleteTree(Path dir) throws IOException {
+        try (var paths = Files.walk(dir)) {
+            for (Path path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                Files.delete(path);
+            }
+        }
     }
 
     private static Map<String, Object> options(Ruleset ruleset, String rule) {
@@ -152,15 +176,17 @@ class RulesetDocumentOptionsTest {
 
     @Test
     void parseShouldReadADocumentOfInlineRulesetContentFromTheWorkingDirectory() throws IOException {
-        Path allowed = write(Path.of("target/document-options-test/inline/allowed.yml"), "- amber\n");
+        Path dir = workingDirectoryFolder();
         try {
-            Ruleset ruleset = parser.parse(ruleWithOptions(
-                    "values: { $document: target/document-options-test/inline/allowed.yml }"));
+            write(dir.resolve("inline/allowed.yml"), "- amber\n");
+            String relative = Path.of("").toAbsolutePath().relativize(dir.resolve("inline/allowed.yml"))
+                    .toString().replace('\\', '/');
+
+            Ruleset ruleset = parser.parse(ruleWithOptions("values: { $document: " + relative + " }"));
 
             assertEquals(Map.of("values", List.of("amber")), options(ruleset, "check"));
         } finally {
-            Files.delete(allowed);
-            Files.deleteIfExists(allowed.getParent());
+            deleteTree(dir);
         }
     }
 
@@ -239,8 +265,18 @@ class RulesetDocumentOptionsTest {
     }
 
     @Test
+    void parseShouldFailWhenAJsonDocumentIsEmpty(@TempDir Path root) throws IOException {
+        write(root.resolve("empty.json"), "");
+        Path rules = write(root.resolve("rules.yml"), ruleWithOptions("values: { $document: empty.json }"));
+
+        assertTrue(assertThrows(RulesetParseException.class, () -> parser.parse(rules))
+                .getMessage().contains("is empty"));
+    }
+
+    @Test
     void parseShouldRefuseADocumentOutsideTheRulesetDirectoryAndTheWorkingDirectory(
             @TempDir Path root) throws IOException {
+        assumeOutsideWorkingDirectory(root);
         write(root.resolve("secret.yml"), "token: abc\n");
         Path rules = write(root.resolve("rules/rules.yml"),
                 ruleWithOptions("values: { $document: ../secret.yml }"));
@@ -254,6 +290,7 @@ class RulesetDocumentOptionsTest {
     @Test
     void parseShouldRefuseAnAbsoluteDocumentPathOutsideTheAllowedDirectories(@TempDir Path root)
             throws IOException {
+        assumeOutsideWorkingDirectory(root);
         Path secret = write(root.resolve("secret.yml"), "token: abc\n");
 
         RulesetParseException error = assertThrows(RulesetParseException.class,
@@ -306,20 +343,108 @@ class RulesetDocumentOptionsTest {
     }
 
     @Test
-    void parseShouldFailWhenADocumentReferenceHasOtherKeys(@TempDir Path root) throws IOException {
+    void parseShouldSendADocumentKeyAmongOtherKeysAsWritten(@TempDir Path root) throws IOException {
         Path rules = write(root.resolve("a.yml"),
-                ruleWithOptions("values: { $document: x.yml, extra: 1 }"));
+                ruleWithOptions("example: { $document: x.yml, name: y }"));
 
-        assertTrue(assertThrows(RulesetParseException.class, () -> parser.parse(rules))
-                .getMessage().contains("only key"));
+        assertEquals(Map.of("example", Map.of("$document", "x.yml", "name", "y")),
+                options(parser.parse(rules), "check"),
+                "an existing ruleset whose options carry a $document key keeps their meaning");
     }
 
     @Test
-    void parseShouldFailWhenADocumentReferenceIsNotAPath(@TempDir Path root) throws IOException {
+    void parseShouldSendADocumentKeyWithAValueOtherThanAPathAsWritten(@TempDir Path root)
+            throws IOException {
         Path rules = write(root.resolve("b.yml"), ruleWithOptions("values: { $document: 3 }"));
 
+        assertEquals(Map.of("values", Map.of("$document", 3)), options(parser.parse(rules), "check"));
+    }
+
+    @Test
+    void parseShouldSendAnEscapedKeyAmongOtherKeysAsWritten(@TempDir Path root) throws IOException {
+        Path rules = write(root.resolve("c.yml"),
+                ruleWithOptions("example: { $$document: x.yml, name: y }"));
+
+        assertEquals(Map.of("example", Map.of("$$document", "x.yml", "name", "y")),
+                options(parser.parse(rules), "check"));
+    }
+
+    @Test
+    void parseShouldFailWhenAYamlDocumentHoldsSeveralDocuments(@TempDir Path root)
+            throws IOException {
+        write(root.resolve("allowed.yml"), "- red\n---\n- green\n");
+        Path rules = write(root.resolve("rules.yml"),
+                ruleWithOptions("values: { $document: allowed.yml }"));
+
         assertTrue(assertThrows(RulesetParseException.class, () -> parser.parse(rules))
-                .getMessage().contains("file path"));
+                .getMessage().contains("holds more than one YAML document"));
+    }
+
+    @Test
+    void parseShouldFailWhenTheDocumentIsLargerThanTheLimit(@TempDir Path root) throws IOException {
+        Files.write(root.resolve("big.yml"), new byte[RulesetParser.MAX_DOCUMENT_BYTES + 1]);
+        Path rules = write(root.resolve("rules.yml"),
+                ruleWithOptions("values: { $document: big.yml }"));
+
+        assertTrue(assertThrows(RulesetParseException.class, () -> parser.parse(rules))
+                .getMessage().contains("is larger than 8 MiB"));
+    }
+
+    @Test
+    void classpathResourceShouldStayInsideTheRulesetClasspathDirectory() {
+        assertEquals("/rulesets/x.yml", RulesetParser.classpathResource("/rulesets", "../rulesets/./x.yml"));
+        assertEquals("/a/b.yml", RulesetParser.classpathResource("", "a/b.yml"));
+        assertNull(RulesetParser.classpathResource("/rulesets", "../../application.yml"),
+                "climbs above the classpath root");
+        assertNull(RulesetParser.classpathResource("/rulesets", "../META-INF/app.yml"),
+                "another directory of the classpath");
+        assertNull(RulesetParser.classpathResource("/../rulesets", "x.yml"));
+    }
+
+    @Test
+    void composeShouldRefuseADocumentOfABundledRulesetOutsideItsClasspathDirectory(
+            @TempDir Path root) throws IOException {
+        Path child = write(root.resolve("child.yml"), "extends: [polychro:with-escaping-document]\n");
+        Ruleset parsed = parser.parse(child);
+        RulesetComposer composer = new RulesetComposer(parser);
+
+        RulesetParseException error = assertThrows(RulesetParseException.class,
+                () -> composer.compose(parsed, child.getParent(), child.toString()));
+
+        assertTrue(error.getMessage().contains("outside the ruleset's classpath directory"),
+                error.getMessage());
+    }
+
+    @Test
+    void parseShouldFailWithPermissionDeniedWhenTheDocumentIsNotReadable(@TempDir Path root)
+            throws IOException {
+        Path allowed = write(root.resolve("allowed.yml"), "- red\n");
+        Assumptions.assumeTrue(allowed.toFile().setReadable(false) && !Files.isReadable(allowed),
+                "the file can't be made unreadable here (Windows, or running as root)");
+        try {
+            Path rules = write(root.resolve("rules.yml"),
+                    ruleWithOptions("values: { $document: allowed.yml }"));
+
+            assertTrue(assertThrows(RulesetParseException.class, () -> parser.parse(rules))
+                    .getMessage().contains("is not readable (permission denied)"));
+        } finally {
+            allowed.toFile().setReadable(true);
+        }
+    }
+
+    @Test
+    void parseFailureShouldNameTheExceptionWhenItIsNotAParseError() {
+        assertEquals("is not valid YAML or JSON (IOException)",
+                RulesetParser.parseFailure(new IOException("secret content")));
+    }
+
+    @Test
+    void readFailureShouldNameTheCauseOfAReadError() {
+        assertEquals("is not readable (permission denied)",
+                RulesetParser.readFailure(new java.nio.file.AccessDeniedException("x")));
+        assertEquals("is not found (deleted while being read)",
+                RulesetParser.readFailure(new java.nio.file.NoSuchFileException("x")));
+        assertEquals("cannot be read (IOException)", RulesetParser.readFailure(new IOException("x")));
     }
 
     @Test
@@ -352,7 +477,7 @@ class RulesetDocumentOptionsTest {
                 ruleWithOptions("values: { $document: contracts }"));
 
         assertTrue(assertThrows(RulesetParseException.class, () -> parser.parse(rules))
-                .getMessage().contains("cannot be read"));
+                .getMessage().contains("is not a regular file"));
     }
 
     @Test
@@ -380,17 +505,15 @@ class RulesetDocumentOptionsTest {
     @Test
     void parseShouldReadADocumentOutsideTheRulesetDirectoryWhenInsideTheWorkingDirectory()
             throws IOException {
-        Path shared = write(Path.of("target/document-options-test/outside-ruleset/shared/allowed.yml"), "- jade\n");
-        Path rules = write(Path.of("target/document-options-test/outside-ruleset/rules/rules.yml"),
-                ruleWithOptions("values: { $document: ../shared/allowed.yml }"));
+        Path dir = workingDirectoryFolder();
         try {
+            write(dir.resolve("shared/allowed.yml"), "- jade\n");
+            Path rules = write(dir.resolve("rules/rules.yml"),
+                    ruleWithOptions("values: { $document: ../shared/allowed.yml }"));
+
             assertEquals(Map.of("values", List.of("jade")), options(parser.parse(rules), "check"));
         } finally {
-            Files.delete(shared);
-            Files.delete(rules);
-            Files.deleteIfExists(shared.getParent());
-            Files.deleteIfExists(rules.getParent());
-            Files.deleteIfExists(rules.getParent().getParent());
+            deleteTree(dir);
         }
     }
 
@@ -408,6 +531,7 @@ class RulesetDocumentOptionsTest {
     @Test
     void parseShouldRefuseAMissingPathOutsideTheAllowedDirectoriesBeforeLookingForIt(
             @TempDir Path root) throws IOException {
+        assumeOutsideWorkingDirectory(root);
         Path rules = write(root.resolve("rules/rules.yml"),
                 ruleWithOptions("values: { $document: ../no-such-file.yml }"));
 
@@ -422,20 +546,48 @@ class RulesetDocumentOptionsTest {
     @Test
     void parseShouldRefuseASymbolicLinkThatPointsOutsideTheAllowedDirectories(@TempDir Path root)
             throws IOException {
+        assumeOutsideWorkingDirectory(root);
         Path secret = write(root.resolve("secret.yml"), "token: abc\n");
         Path rulesDir = Files.createDirectories(root.resolve("rules"));
-        try {
-            Files.createSymbolicLink(rulesDir.resolve("link.yml"), secret);
-        } catch (UnsupportedOperationException | IOException e) {
-            Assumptions.abort("symbolic links cannot be created here: " + e);
-        }
+        link(rulesDir.resolve("link.yml"), secret);
         Path rules = write(rulesDir.resolve("rules.yml"),
                 ruleWithOptions("values: { $document: link.yml }"));
 
         RulesetParseException error =
                 assertThrows(RulesetParseException.class, () -> parser.parse(rules));
 
-        assertTrue(error.getMessage().contains("outside"), error.getMessage());
+        assertTrue(error.getMessage().endsWith(
+                "is not found in the ruleset's directory or the working directory"), error.getMessage());
+    }
+
+    @Test
+    void parseShouldGiveTheSameErrorForALinkToAMissingOrAnExistingOutsideFile(@TempDir Path root)
+            throws IOException {
+        assumeOutsideWorkingDirectory(root);
+        Path secret = write(root.resolve("secret.yml"), "token: abc\n");
+        Path rulesDir = Files.createDirectories(root.resolve("rules"));
+        link(rulesDir.resolve("existing.yml"), secret);
+        link(rulesDir.resolve("missing.yml"), root.resolve("no-such-file.yml"));
+        Path toExisting = write(rulesDir.resolve("a.yml"),
+                ruleWithOptions("values: { $document: existing.yml }"));
+        Path toMissing = write(rulesDir.resolve("b.yml"),
+                ruleWithOptions("values: { $document: missing.yml }"));
+
+        String existing = assertThrows(RulesetParseException.class, () -> parser.parse(toExisting))
+                .getMessage();
+        String missing = assertThrows(RulesetParseException.class, () -> parser.parse(toMissing))
+                .getMessage();
+
+        assertEquals(existing.replace("existing.yml", "X"), missing.replace("missing.yml", "X"),
+                "a ruleset must not learn whether a file outside the allowed directories exists");
+    }
+
+    private static void link(Path link, Path target) {
+        try {
+            Files.createSymbolicLink(link, target);
+        } catch (UnsupportedOperationException | IOException e) {
+            Assumptions.abort("symbolic links cannot be created here: " + e);
+        }
     }
 
     @Test
