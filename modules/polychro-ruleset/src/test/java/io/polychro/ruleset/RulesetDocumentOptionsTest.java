@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -41,6 +42,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class RulesetDocumentOptionsTest {
 
     private final RulesetParser parser = new RulesetParser();
+    /** A parser that also lets a {@code $document} read from the working directory. */
+    private final RulesetParser workingDirectoryParser = parser.withWorkingDirectoryDocuments(true);
 
     private static Path write(Path file, String content) throws IOException {
         Files.createDirectories(file.getParent());
@@ -49,9 +52,10 @@ class RulesetDocumentOptionsTest {
     }
 
     /**
-     * The refusals below need a directory outside the working directory, which is always allowed:
-     * a temporary directory under it (as with {@code -Djava.io.tmpdir=target/tmp}) would let the
-     * file be read, and the test pass or fail for the wrong reason.
+     * A refusal by {@link #workingDirectoryParser} needs a directory outside the working
+     * directory, which that parser allows: a temporary directory under it (as with
+     * {@code -Djava.io.tmpdir=target/tmp}) would let the file be read, and the test pass or fail
+     * for the wrong reason. The default parser needs no such precondition.
      */
     private static void assumeOutsideWorkingDirectory(Path root) throws IOException {
         Assumptions.assumeFalse(root.toRealPath().startsWith(Path.of("").toRealPath()),
@@ -175,19 +179,63 @@ class RulesetDocumentOptionsTest {
     }
 
     @Test
-    void parseShouldReadADocumentOfInlineRulesetContentFromTheWorkingDirectory() throws IOException {
+    void parseShouldFailOnADocumentOfInlineRulesetContentWithoutABaseDirectory() throws IOException {
         Path dir = workingDirectoryFolder();
         try {
             write(dir.resolve("inline/allowed.yml"), "- amber\n");
             String relative = Path.of("").toAbsolutePath().relativize(dir.resolve("inline/allowed.yml"))
                     .toString().replace('\\', '/');
+            String yaml = ruleWithOptions("values: { $document: " + relative + " }");
 
-            Ruleset ruleset = parser.parse(ruleWithOptions("values: { $document: " + relative + " }"));
-
-            assertEquals(Map.of("values", List.of("amber")), options(ruleset, "check"));
+            for (RulesetParser each : List.of(parser, workingDirectoryParser)) {
+                RulesetParseException error =
+                        assertThrows(RulesetParseException.class, () -> each.parse(yaml));
+                assertTrue(error.getMessage().endsWith("can't be read: inline ruleset content has no"
+                        + " directory, so a file-system $document needs an explicit base directory"),
+                        error.getMessage());
+            }
         } finally {
             deleteTree(dir);
         }
+    }
+
+    @Test
+    void parseShouldReadInlineRulesetContentWithoutADocumentAndNoBaseDirectory() {
+        assertEquals(Map.of("values", List.of("red")),
+                options(parser.parse(ruleWithOptions("values: [red]")), "check"));
+    }
+
+    @Test
+    void parseShouldReadADocumentOfInlineRulesetContentFromTheGivenBaseDirectory(@TempDir Path root)
+            throws IOException {
+        write(root.resolve("contracts/allowed.yml"), "- amber\n");
+
+        Ruleset ruleset = parser.parse(
+                ruleWithOptions("values: { $document: contracts/allowed.yml }"), root);
+
+        assertEquals(Map.of("values", List.of("amber")), options(ruleset, "check"));
+    }
+
+    @Test
+    void parseShouldRefuseADocumentOfInlineRulesetContentOutsideTheGivenBaseDirectory(
+            @TempDir Path root) throws IOException {
+        write(root.resolve("secret.yml"), "token: abc\n");
+        Path base = Files.createDirectories(root.resolve("base"));
+
+        RulesetParseException error = assertThrows(RulesetParseException.class,
+                () -> parser.parse(ruleWithOptions("values: { $document: ../secret.yml }"), base));
+
+        assertTrue(error.getMessage().endsWith("is outside the ruleset's directory"),
+                error.getMessage());
+    }
+
+    @Test
+    void withWorkingDirectoryDocumentsShouldReturnAParserWithThatSettingOnly() {
+        assertFalse(parser.allowsWorkingDirectoryDocuments());
+        assertTrue(workingDirectoryParser.allowsWorkingDirectoryDocuments());
+        assertFalse(workingDirectoryParser.withWorkingDirectoryDocuments(false)
+                .allowsWorkingDirectoryDocuments());
+        assertFalse(parser.allowsWorkingDirectoryDocuments(), "the original parser is unchanged");
     }
 
     @Test
@@ -274,9 +322,8 @@ class RulesetDocumentOptionsTest {
     }
 
     @Test
-    void parseShouldRefuseADocumentOutsideTheRulesetDirectoryAndTheWorkingDirectory(
-            @TempDir Path root) throws IOException {
-        assumeOutsideWorkingDirectory(root);
+    void parseShouldRefuseADocumentOutsideTheRulesetDirectory(@TempDir Path root)
+            throws IOException {
         write(root.resolve("secret.yml"), "token: abc\n");
         Path rules = write(root.resolve("rules/rules.yml"),
                 ruleWithOptions("values: { $document: ../secret.yml }"));
@@ -284,18 +331,34 @@ class RulesetDocumentOptionsTest {
         RulesetParseException error =
                 assertThrows(RulesetParseException.class, () -> parser.parse(rules));
 
-        assertTrue(error.getMessage().contains("outside"), error.getMessage());
+        assertTrue(error.getMessage().endsWith("is outside the ruleset's directory"),
+                error.getMessage());
     }
 
     @Test
-    void parseShouldRefuseAnAbsoluteDocumentPathOutsideTheAllowedDirectories(@TempDir Path root)
-            throws IOException {
+    void parseShouldRefuseADocumentOutsideTheRulesetDirectoryAndTheAllowedWorkingDirectory(
+            @TempDir Path root) throws IOException {
         assumeOutsideWorkingDirectory(root);
+        write(root.resolve("secret.yml"), "token: abc\n");
+        Path rules = write(root.resolve("rules/rules.yml"),
+                ruleWithOptions("values: { $document: ../secret.yml }"));
+
+        RulesetParseException error = assertThrows(RulesetParseException.class,
+                () -> workingDirectoryParser.parse(rules));
+
+        assertTrue(error.getMessage().endsWith(
+                "is outside the ruleset's directory and the working directory"), error.getMessage());
+    }
+
+    @Test
+    void parseShouldRefuseAnAbsoluteDocumentPathOutsideTheBaseDirectory(@TempDir Path root)
+            throws IOException {
         Path secret = write(root.resolve("secret.yml"), "token: abc\n");
+        Path base = Files.createDirectories(root.resolve("base"));
 
         RulesetParseException error = assertThrows(RulesetParseException.class,
                 () -> parser.parse(ruleWithOptions("values: { $document: '"
-                        + secret.toString().replace('\\', '/') + "' }")));
+                        + secret.toString().replace('\\', '/') + "' }"), base));
 
         assertTrue(error.getMessage().contains("outside"), error.getMessage());
     }
@@ -471,6 +534,68 @@ class RulesetDocumentOptionsTest {
     }
 
     @Test
+    void validatorFactoryShouldReadADocumentOfInlineContentFromTheRulesetBaseDir(@TempDir Path root)
+            throws IOException {
+        write(root.resolve("allowed.yml"), "- red\n");
+        String content = """
+                rules:
+                  color-allowed:
+                    severity: error
+                    given: $.color
+                    then:
+                      function: enumeration
+                      functionOptions:
+                        values: { $document: allowed.yml }
+                """;
+        RulesetValidatorFactory factory = new RulesetValidatorFactory();
+
+        RulesetValidator validator = (RulesetValidator) factory.create(new ValidatorConfig(
+                Map.of("rulesetContent", content, "rulesetBaseDir", root.toString())));
+        assertEquals(List.of("color-allowed"), validator
+                .validate(Document.fromString("{\"color\": \"blue\"}", "json")).stream()
+                .map(Diagnostic::code).toList());
+
+        RulesetParseException error = assertThrows(RulesetParseException.class,
+                () -> factory.create(new ValidatorConfig(Map.of("rulesetContent", content))));
+        assertTrue(error.getMessage().contains("needs an explicit base directory"),
+                error.getMessage());
+    }
+
+    @Test
+    void validatorFactoryShouldAllowTheWorkingDirectoryOnlyWhenConfigured() throws IOException {
+        Path dir = workingDirectoryFolder();
+        try {
+            write(dir.resolve("shared/allowed.yml"), "- red\n");
+            Path rules = write(dir.resolve("rules/rules.yml"),
+                    ruleWithOptions("values: { $document: ../shared/allowed.yml }"));
+            RulesetValidatorFactory factory = new RulesetValidatorFactory();
+
+            factory.create(new ValidatorConfig(Map.of("rulesetPath", rules.toString(),
+                    "allowWorkingDirectoryDocuments", true)));
+            assertThrows(RulesetParseException.class, () -> factory.create(new ValidatorConfig(
+                    Map.of("rulesetPath", rules.toString()))));
+            assertThrows(RulesetParseException.class, () -> factory.create(new ValidatorConfig(
+                    Map.of("rulesetPath", rules.toString(), "allowWorkingDirectoryDocuments", false))));
+        } finally {
+            deleteTree(dir);
+        }
+    }
+
+    @Test
+    void composeShouldKeepABundledRulesetInsideItsClasspathDirectoryWhenTheWorkingDirectoryIsAllowed(
+            @TempDir Path root) throws IOException {
+        Path child = write(root.resolve("child.yml"), "extends: [polychro:with-escaping-document]\n");
+        Ruleset parsed = workingDirectoryParser.parse(child);
+        RulesetComposer composer = new RulesetComposer(workingDirectoryParser);
+
+        RulesetParseException error = assertThrows(RulesetParseException.class,
+                () -> composer.compose(parsed, child.getParent(), child.toString()));
+
+        assertTrue(error.getMessage().contains("outside the ruleset's classpath directory"),
+                error.getMessage());
+    }
+
+    @Test
     void parseShouldFailWhenTheDocumentIsADirectory(@TempDir Path root) throws IOException {
         Files.createDirectories(root.resolve("contracts"));
         Path rules = write(root.resolve("rules.yml"),
@@ -503,7 +628,22 @@ class RulesetDocumentOptionsTest {
     }
 
     @Test
-    void parseShouldReadADocumentOutsideTheRulesetDirectoryWhenInsideTheWorkingDirectory()
+    void parseShouldReadADocumentInsideTheWorkingDirectoryWhenItIsAllowed() throws IOException {
+        Path dir = workingDirectoryFolder();
+        try {
+            write(dir.resolve("shared/allowed.yml"), "- jade\n");
+            Path rules = write(dir.resolve("rules/rules.yml"),
+                    ruleWithOptions("values: { $document: ../shared/allowed.yml }"));
+
+            assertEquals(Map.of("values", List.of("jade")),
+                    options(workingDirectoryParser.parse(rules), "check"));
+        } finally {
+            deleteTree(dir);
+        }
+    }
+
+    @Test
+    void parseShouldRefuseADocumentInsideTheWorkingDirectoryButOutsideTheRulesetDirectoryByDefault()
             throws IOException {
         Path dir = workingDirectoryFolder();
         try {
@@ -511,7 +651,35 @@ class RulesetDocumentOptionsTest {
             Path rules = write(dir.resolve("rules/rules.yml"),
                     ruleWithOptions("values: { $document: ../shared/allowed.yml }"));
 
-            assertEquals(Map.of("values", List.of("jade")), options(parser.parse(rules), "check"));
+            RulesetParseException error =
+                    assertThrows(RulesetParseException.class, () -> parser.parse(rules));
+
+            assertTrue(error.getMessage().endsWith("is outside the ruleset's directory"),
+                    error.getMessage());
+        } finally {
+            deleteTree(dir);
+        }
+    }
+
+    @Test
+    void composeShouldLetAnExtendedRulesetReadTheWorkingDirectoryWhenItIsAllowed()
+            throws IOException {
+        Path dir = workingDirectoryFolder();
+        try {
+            write(dir.resolve("shared/allowed.yml"), "- teal\n");
+            write(dir.resolve("parent/parent.yml"),
+                    ruleWithOptions("values: { $document: ../shared/allowed.yml }"));
+            Path child = write(dir.resolve("child/child.yml"), "extends: [../parent/parent.yml]\n");
+
+            Ruleset composed = new RulesetComposer(workingDirectoryParser).compose(
+                    workingDirectoryParser.parse(child), child.getParent(), child.toString());
+            assertEquals(Map.of("values", List.of("teal")), options(composed, "check"));
+
+            RulesetParseException error = assertThrows(RulesetParseException.class,
+                    () -> new RulesetComposer(parser)
+                            .compose(parser.parse(child), child.getParent(), child.toString()));
+            assertTrue(error.getMessage().endsWith("is outside the ruleset's directory"),
+                    error.getMessage());
         } finally {
             deleteTree(dir);
         }
@@ -531,7 +699,6 @@ class RulesetDocumentOptionsTest {
     @Test
     void parseShouldRefuseAMissingPathOutsideTheAllowedDirectoriesBeforeLookingForIt(
             @TempDir Path root) throws IOException {
-        assumeOutsideWorkingDirectory(root);
         Path rules = write(root.resolve("rules/rules.yml"),
                 ruleWithOptions("values: { $document: ../no-such-file.yml }"));
 
@@ -544,9 +711,8 @@ class RulesetDocumentOptionsTest {
     }
 
     @Test
-    void parseShouldRefuseASymbolicLinkThatPointsOutsideTheAllowedDirectories(@TempDir Path root)
+    void parseShouldRefuseASymbolicLinkThatPointsOutsideTheRulesetDirectory(@TempDir Path root)
             throws IOException {
-        assumeOutsideWorkingDirectory(root);
         Path secret = write(root.resolve("secret.yml"), "token: abc\n");
         Path rulesDir = Files.createDirectories(root.resolve("rules"));
         link(rulesDir.resolve("link.yml"), secret);
@@ -556,6 +722,23 @@ class RulesetDocumentOptionsTest {
         RulesetParseException error =
                 assertThrows(RulesetParseException.class, () -> parser.parse(rules));
 
+        assertTrue(error.getMessage().endsWith("is not found in the ruleset's directory"),
+                error.getMessage());
+    }
+
+    @Test
+    void parseShouldRefuseASymbolicLinkThatPointsOutsideTheAllowedDirectories(@TempDir Path root)
+            throws IOException {
+        assumeOutsideWorkingDirectory(root);
+        Path secret = write(root.resolve("secret.yml"), "token: abc\n");
+        Path rulesDir = Files.createDirectories(root.resolve("rules"));
+        link(rulesDir.resolve("link.yml"), secret);
+        Path rules = write(rulesDir.resolve("rules.yml"),
+                ruleWithOptions("values: { $document: link.yml }"));
+
+        RulesetParseException error = assertThrows(RulesetParseException.class,
+                () -> workingDirectoryParser.parse(rules));
+
         assertTrue(error.getMessage().endsWith(
                 "is not found in the ruleset's directory or the working directory"), error.getMessage());
     }
@@ -563,7 +746,6 @@ class RulesetDocumentOptionsTest {
     @Test
     void parseShouldGiveTheSameErrorForALinkToAMissingOrAnExistingOutsideFile(@TempDir Path root)
             throws IOException {
-        assumeOutsideWorkingDirectory(root);
         Path secret = write(root.resolve("secret.yml"), "token: abc\n");
         Path rulesDir = Files.createDirectories(root.resolve("rules"));
         link(rulesDir.resolve("existing.yml"), secret);

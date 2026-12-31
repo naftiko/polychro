@@ -253,6 +253,29 @@ class LintCommandTest {
     }
 
     @Test
+    void buildConfigFromFlagsShouldPassTheWorkingDirectoryDocumentsFlag() {
+        LintCommand command = new LintCommand();
+        command.ruleset = Path.of("rules.yml");
+        command.allowWorkingDirectoryDocuments = true;
+
+        LinterConfig config = command.buildConfigFromFlags();
+
+        assertEquals(true,
+                config.validatorConfigs().get("ruleset").get("allowWorkingDirectoryDocuments"));
+    }
+
+    @Test
+    void buildConfigFromFlagsShouldLeaveWorkingDirectoryDocumentsOffWithoutTheFlag() {
+        LintCommand command = new LintCommand();
+        command.ruleset = Path.of("rules.yml");
+
+        LinterConfig config = command.buildConfigFromFlags();
+
+        assertFalse(config.validatorConfigs().get("ruleset")
+                .containsKey("allowWorkingDirectoryDocuments"));
+    }
+
+    @Test
     void buildConfigFromFlagsShouldLeaveFunctionJarsOffWithoutTheFlag() {
         LintCommand command = new LintCommand();
         command.ruleset = Path.of("rules.yml");

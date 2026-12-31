@@ -46,9 +46,23 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Parses Spectral-format ruleset YAML files into {@link Ruleset} records.
+ *
+ * <p>A value of {@code functionOptions} written {@code { $document: <path> }} is replaced by the
+ * parsed YAML or JSON file it names (naftiko/polychro#258). Where that file may be:
+ * <ul>
+ *   <li>A ruleset file reads from its own directory, also when reached through {@code extends}.
+ *       The file must stay inside that directory once symbolic links are resolved.</li>
+ *   <li>A bundled ruleset reads from its own classpath directory.</li>
+ *   <li>Inline ruleset content has no directory: it reads a file only from a base directory
+ *       passed to {@link #parse(String, Path)}. {@link #parse(String)} fails on a file-system
+ *       {@code $document}.</li>
+ *   <li>The working directory is allowed too only on a parser made with
+ *       {@link #withWorkingDirectoryDocuments(boolean) withWorkingDirectoryDocuments(true)}.</li>
+ * </ul>
  */
 public class RulesetParser {
 
@@ -60,6 +74,40 @@ public class RulesetParser {
 
     public enum RulesetSource {
         FILE_SYSTEM, CLASSPATH
+    }
+
+    private final boolean workingDirectoryDocuments;
+
+    /**
+     * Creates a parser that reads a file-system {@code $document} only from the declaring
+     * ruleset's own directory (or the base directory given to {@link #parse(String, Path)}).
+     */
+    public RulesetParser() {
+        this(false);
+    }
+
+    private RulesetParser(boolean workingDirectoryDocuments) {
+        this.workingDirectoryDocuments = workingDirectoryDocuments;
+    }
+
+    /**
+     * Returns a parser that also lets a file-system {@code $document} read a file inside the
+     * working directory, outside the declaring ruleset's directory. Off by default: any YAML or
+     * JSON file under the working directory could then end up in a rule's options, and in the
+     * diagnostics that echo them. Turn it on only for rulesets you trust.
+     *
+     * <p>Inline content read with {@link #parse(String)} still needs a base directory.
+     *
+     * @param allow whether the working directory is allowed
+     * @return a parser with that setting; this parser is unchanged
+     */
+    public RulesetParser withWorkingDirectoryDocuments(boolean allow) {
+        return new RulesetParser(allow);
+    }
+
+    /** @return whether a file-system {@code $document} may read from the working directory */
+    public boolean allowsWorkingDirectoryDocuments() {
+        return workingDirectoryDocuments;
     }
 
     /**
@@ -104,14 +152,38 @@ public class RulesetParser {
     /**
      * Parse a ruleset from a YAML string.
      *
+     * <p>The content has no directory, so a file-system {@code $document} in it fails: use
+     * {@link #parse(String, Path)} to read such files from a base directory.
+     *
      * @param yaml the ruleset YAML content
+     * @return the parsed Ruleset
+     * @throws RulesetParseException if the content is not a valid ruleset, or holds a
+     *                               {@code $document} option read from the file system
+     */
+    public Ruleset parse(String yaml) {
+        return parseInline(yaml, null);
+    }
+
+    /**
+     * Parse a ruleset from a YAML string whose {@code $document} options are read from
+     * {@code documentBaseDir}, as if the content were a ruleset file in that directory: a file
+     * must stay inside it (or inside the working directory, on a parser made with
+     * {@link #withWorkingDirectoryDocuments(boolean) withWorkingDirectoryDocuments(true)}).
+     *
+     * @param yaml            the ruleset YAML content
+     * @param documentBaseDir the directory a {@code $document} path is resolved from
      * @return the parsed Ruleset
      * @throws RulesetParseException if the content is not a valid ruleset
      */
-    public Ruleset parse(String yaml) {
+    public Ruleset parse(String yaml, Path documentBaseDir) {
+        Objects.requireNonNull(documentBaseDir, "documentBaseDir");
+        return parseInline(yaml, documentBaseDir.toAbsolutePath().normalize().toString());
+    }
+
+    private Ruleset parseInline(String yaml, String documentBase) {
         try {
             JsonNode root = YAML_MAPPER.readTree(yaml);
-            return parseNode(root, ".", RulesetSource.FILE_SYSTEM, ".");
+            return parseNode(root, ".", RulesetSource.FILE_SYSTEM, documentBase);
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to parse ruleset YAML", e);
         }
@@ -154,7 +226,8 @@ public class RulesetParser {
     /**
      * @param documentBase where a {@code $document} option of this ruleset is read from: the
      *                     ruleset file's directory, the classpath directory of a bundled ruleset,
-     *                     or the working directory for inline ruleset content
+     *                     the base directory given for inline ruleset content, or {@code null}
+     *                     for inline content without one
      */
     private Ruleset parseNode(JsonNode root, String functionsBasePath, RulesetSource parseMode,
             String documentBase) {
@@ -531,10 +604,10 @@ public class RulesetParser {
 
     /**
      * Reads the file a {@code $document} names. On the file system it must stay, once symbolic
-     * links are resolved, inside the declaring ruleset's directory or the working directory: a
-     * ruleset can read the project's files, not the rest of the machine. A message names the
-     * path as written and, for a file that does not parse, its line and column, never its
-     * content.
+     * links are resolved, inside the declaring ruleset's directory (and the working directory
+     * only when {@link #allowsWorkingDirectoryDocuments()}): a ruleset reads its own files, not
+     * the rest of the machine. A message names the path as written and, for a file that does
+     * not parse, its line and column, never its content.
      */
     private JsonNode readDocument(String path, String rule, String where, RulesetSource source,
             String documentBase) {
@@ -572,13 +645,15 @@ public class RulesetParser {
 
     /**
      * Reads a file of the file system for a {@code $document}. It must stay, once symbolic links
-     * are resolved, inside the declaring ruleset's directory or the working directory. Until the
-     * resolved path is known to be inside them, every failure gives the same message, so that a
-     * ruleset can't tell a missing outside file from an existing one. Once it is, the message says
-     * what is wrong with the file.
+     * are resolved, inside the declaring ruleset's directory, or the working directory when it is
+     * allowed. Until the resolved path is known to be inside them, every failure gives the same
+     * message, so that a ruleset can't tell a missing outside file from an existing one. Once it
+     * is, the message says what is wrong with the file.
      */
-    private static String readDocumentFile(String path, String rule, String where,
-            String documentBase) {
+    private String readDocumentFile(String path, String rule, String where, String documentBase) {
+        if (documentBase == null) {
+            throw documentError(rule, where, path, NO_BASE_DIRECTORY);
+        }
         Path file;
         try {
             file = Path.of(documentBase).resolve(path).toAbsolutePath().normalize();
@@ -588,17 +663,22 @@ public class RulesetParser {
         }
         // Checked on the path as written first, before any file system access: no lookup of a
         // remote share or an outside file
-        Path base = Path.of(documentBase).toAbsolutePath().normalize();
-        Path workingDirectory = Path.of("").toAbsolutePath();
-        requireInside(file, List.of(base, workingDirectory), rule, where, path);
+        List<Path> lexical = new ArrayList<>();
+        lexical.add(Path.of(documentBase).toAbsolutePath().normalize());
+        if (workingDirectoryDocuments) {
+            lexical.add(Path.of("").toAbsolutePath());
+        }
+        requireInside(file, lexical, rule, where, path);
         Path real;
         try {
-            List<Path> allowed = List.of(base, base.toRealPath(), workingDirectory,
-                    workingDirectory.toRealPath());
+            List<Path> allowed = new ArrayList<>(lexical);
+            for (Path directory : lexical) {
+                allowed.add(directory.toRealPath());
+            }
             real = file.toRealPath();
             requireInside(real, allowed, rule, where, path);
         } catch (IOException | RulesetParseException e) {
-            throw documentError(rule, where, path, NOT_FOUND);
+            throw documentError(rule, where, path, notFound());
         }
         if (!Files.isRegularFile(real)) {
             throw documentError(rule, where, path, "is not a regular file");
@@ -666,16 +746,24 @@ public class RulesetParser {
         }
     }
 
-    private static final String NOT_FOUND =
-            "is not found in the ruleset's directory or the working directory";
+    private static final String NO_BASE_DIRECTORY = "can't be read: inline ruleset content has no"
+            + " directory, so a file-system $document needs an explicit base directory";
 
     private static final String BYTE_ORDER_MARK = "\uFEFF";
-    private static final String OUTSIDE = "is outside the ruleset's directory and the working directory";
 
-    private static void requireInside(Path file, List<Path> directories, String rule, String where,
+    /** @return the error for a path that does not resolve, or resolves outside, the same for both */
+    private String notFound() {
+        return workingDirectoryDocuments
+                ? "is not found in the ruleset's directory or the working directory"
+                : "is not found in the ruleset's directory";
+    }
+
+    private void requireInside(Path file, List<Path> directories, String rule, String where,
             String path) {
         if (directories.stream().noneMatch(file::startsWith)) {
-            throw documentError(rule, where, path, OUTSIDE);
+            throw documentError(rule, where, path, workingDirectoryDocuments
+                    ? "is outside the ruleset's directory and the working directory"
+                    : "is outside the ruleset's directory");
         }
     }
 

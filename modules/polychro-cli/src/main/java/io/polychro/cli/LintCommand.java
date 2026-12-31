@@ -84,6 +84,14 @@ public class LintCommand implements Runnable {
     boolean allowFunctionJars;
 
     @CommandLine.Option(
+            names = {"--allow-working-directory-documents"},
+            description = "Let a $document option of the ruleset also read files inside the working"
+                    + " directory, outside the ruleset's own directory. Use only rulesets you trust."
+                    + " It covers the rulesets it extends too"
+    )
+    boolean allowWorkingDirectoryDocuments;
+
+    @CommandLine.Option(
             names = {"--schema", "-s"},
             description = "Path to custom schema file"
     )
@@ -198,6 +206,9 @@ public class LintCommand implements Runnable {
             rulesetConfig.put("rulesetPath", ruleset.toString());
             if (allowFunctionJars) {
                 rulesetConfig.put(LinterConfig.ALLOW_FUNCTION_JARS, true);
+            }
+            if (allowWorkingDirectoryDocuments) {
+                rulesetConfig.put("allowWorkingDirectoryDocuments", true);
             }
             configMap.put("ruleset", rulesetConfig);
         }

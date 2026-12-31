@@ -299,6 +299,27 @@ class LinterConfigTest {
     }
 
     @Test
+    void loadFromPathShouldResolveRulesetBaseDirAgainstTheConfigFileDirectory()
+            throws Exception {
+        Path configDir = Files.createDirectories(tempDir.resolve("project"));
+        Files.createDirectories(configDir.resolve("contracts"));
+        Path configFile = configDir.resolve(".polychro.yml");
+        Files.writeString(configFile, """
+                validators:
+                  - ruleset
+                config:
+                  ruleset:
+                    rulesetContent: "rules: {}"
+                    rulesetBaseDir: contracts
+                """);
+
+        LinterConfig config = LinterConfig.load(configFile);
+
+        assertEquals(configDir.resolve("contracts").toAbsolutePath().normalize().toString(),
+                config.validatorConfigs().get("ruleset").get("rulesetBaseDir"));
+    }
+
+    @Test
     void loadFromPathShouldSkipBlankPathConfigValue() throws Exception {
         // Covers the `stringValue.isBlank()` branch of resolveRelativePaths: a blank
         // schemaPath must be left untouched (skipped via `continue`) rather than resolved

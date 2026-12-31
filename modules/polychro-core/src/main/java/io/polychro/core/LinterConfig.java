@@ -45,14 +45,15 @@ public class LinterConfig {
 
     /**
      * Config keys, across all built-in validator factories, whose value is a filesystem path
-     * ({@code schemaPath} for {@code json-schema}/{@code json-structure}, {@code rulesetPath} for
-     * {@code ruleset}, {@code customCheckDir} and {@code checkovPath} for {@code checkov}). When
+     * ({@code schemaPath} for {@code json-schema}/{@code json-structure}, {@code rulesetPath} and
+     * {@code rulesetBaseDir} for {@code ruleset}, {@code customCheckDir} and {@code checkovPath}
+     * for {@code checkov}). When
      * the config is loaded from a {@code .polychro.yml} file, relative values for these keys are
      * resolved against the config file's own directory rather than the process CWD (see
      * {@link #resolveRelativePaths}).
      */
     private static final Set<String> PATH_CONFIG_KEYS = Set.of(
-            "schemaPath", "rulesetPath", "customCheckDir", "checkovPath");
+            "schemaPath", "rulesetPath", "rulesetBaseDir", "customCheckDir", "checkovPath");
 
     private final List<String> validators;
     private final Map<String, Map<String, Object>> validatorConfigs;
