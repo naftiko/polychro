@@ -1,0 +1,9 @@
+# Test-only stub of a bundled ruleset whose $document climbs out of the ruleset's classpath
+# directory. RulesetDocumentOptionsTest checks that it is refused (naftiko/polychro#258).
+rules:
+  escaping-check:
+    given: $
+    then:
+      function: enumeration
+      functionOptions:
+        values: { $document: ../../application.yml }

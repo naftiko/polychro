@@ -89,6 +89,17 @@ class LinterConfigTest {
     }
 
     @Test
+    void loadShouldDropAllowWorkingDirectoryDocumentsBecauseOnlyTheCallerMayAllowThem() {
+        String yaml = "config:\n  ruleset:\n    rulesetPath: rules.yml\n"
+                + "    allowWorkingDirectoryDocuments: true\n";
+
+        LinterConfig config = LinterConfig.load(
+                new ByteArrayInputStream(yaml.getBytes(StandardCharsets.UTF_8)));
+
+        assertEquals(Map.of("rulesetPath", "rules.yml"), config.validatorConfigs().get("ruleset"));
+    }
+
+    @Test
     void loadFromPathShouldThrowOnNonExistentFile() {
         Path nonExistent = tempDir.resolve("missing.yml");
         assertThrows(UncheckedIOException.class, () -> LinterConfig.load(nonExistent));
@@ -296,6 +307,27 @@ class LinterConfigTest {
         assertEquals(
                 configDir.resolve("custom-rules.yml").toAbsolutePath().normalize().toString(),
                 resolvedRulesetPath);
+    }
+
+    @Test
+    void loadFromPathShouldResolveRulesetBaseDirAgainstTheConfigFileDirectory()
+            throws Exception {
+        Path configDir = Files.createDirectories(tempDir.resolve("project"));
+        Files.createDirectories(configDir.resolve("contracts"));
+        Path configFile = configDir.resolve(".polychro.yml");
+        Files.writeString(configFile, """
+                validators:
+                  - ruleset
+                config:
+                  ruleset:
+                    rulesetContent: "rules: {}"
+                    rulesetBaseDir: contracts
+                """);
+
+        LinterConfig config = LinterConfig.load(configFile);
+
+        assertEquals(configDir.resolve("contracts").toAbsolutePath().normalize().toString(),
+                config.validatorConfigs().get("ruleset").get("rulesetBaseDir"));
     }
 
     @Test
