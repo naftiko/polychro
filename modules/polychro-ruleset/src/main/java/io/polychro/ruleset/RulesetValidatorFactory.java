@@ -33,7 +33,9 @@ import java.util.Set;
  *       {@code $document} options and {@code extends} from, as if it were a ruleset file there.
  *       Without it, a file-system {@code $document} in inline content fails.</li>
  *   <li>{@code allowWorkingDirectoryDocuments} — whether a {@code $document} option may also read
- *       a file inside the working directory, outside the ruleset's directory (default: false)</li>
+ *       a file inside the working directory, outside the ruleset's directory (default: false).
+ *       A {@code .polychro.yml} can't set it: only the caller can, such as the CLI's
+ *       {@code --allow-working-directory-documents}.</li>
  *   <li>{@code includeNonRecommended} — whether to enable non-recommended rules (default: false)</li>
  * </ul>
  */

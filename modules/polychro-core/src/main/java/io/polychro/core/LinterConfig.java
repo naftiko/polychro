@@ -44,6 +44,15 @@ public class LinterConfig {
     public static final String ALLOW_FUNCTION_JARS = "allowFunctionJars";
 
     /**
+     * The ruleset validator's option that lets a {@code $document} option read files inside the
+     * working directory, outside the ruleset's own directory. A config file can't set it either:
+     * {@link #parse} drops it, so only a caller (the CLI's
+     * {@code --allow-working-directory-documents}, or code that builds a {@link LinterConfig})
+     * can.
+     */
+    public static final String ALLOW_WORKING_DIRECTORY_DOCUMENTS = "allowWorkingDirectoryDocuments";
+
+    /**
      * Config keys, across all built-in validator factories, whose value is a filesystem path
      * ({@code schemaPath} for {@code json-schema}/{@code json-structure}, {@code rulesetPath} and
      * {@code rulesetBaseDir} for {@code ruleset}, {@code customCheckDir} and {@code checkovPath}
@@ -201,6 +210,8 @@ public class LinterConfig {
                 // Only the caller may let a ruleset run Java: whoever controls a repository
                 // controls its .polychro.yml too (naftiko/polychro#247)
                 props.remove(ALLOW_FUNCTION_JARS);
+                // Nor read the working directory's files through a $document (naftiko/polychro#258)
+                props.remove(ALLOW_WORKING_DIRECTORY_DOCUMENTS);
                 validatorConfigs.put(entry.getKey(), props);
             }
         }

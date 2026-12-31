@@ -89,6 +89,17 @@ class LinterConfigTest {
     }
 
     @Test
+    void loadShouldDropAllowWorkingDirectoryDocumentsBecauseOnlyTheCallerMayAllowThem() {
+        String yaml = "config:\n  ruleset:\n    rulesetPath: rules.yml\n"
+                + "    allowWorkingDirectoryDocuments: true\n";
+
+        LinterConfig config = LinterConfig.load(
+                new ByteArrayInputStream(yaml.getBytes(StandardCharsets.UTF_8)));
+
+        assertEquals(Map.of("rulesetPath", "rules.yml"), config.validatorConfigs().get("ruleset"));
+    }
+
+    @Test
     void loadFromPathShouldThrowOnNonExistentFile() {
         Path nonExistent = tempDir.resolve("missing.yml");
         assertThrows(UncheckedIOException.class, () -> LinterConfig.load(nonExistent));

@@ -365,6 +365,59 @@ class LintCommandTest {
     }
 
     @Test
+    void withFlagsShouldAddAllowWorkingDirectoryDocumentsToTheRulesetOfAConfigFile() {
+        LintCommand command = new LintCommand();
+        command.allowWorkingDirectoryDocuments = true;
+        LinterConfig loaded = new LinterConfig(List.of(), java.util.Map.of("ruleset",
+                java.util.Map.of("rulesetPath", "rules.yml")), false, "json-schema");
+
+        LinterConfig config = command.withFlags(loaded);
+
+        assertEquals(java.util.Map.of("rulesetPath", "rules.yml",
+                "allowWorkingDirectoryDocuments", true), config.validatorConfigs().get("ruleset"));
+    }
+
+    @Test
+    void withFlagsShouldAddBothFlagsToTheRulesetOfAConfigFile() {
+        LintCommand command = new LintCommand();
+        command.allowFunctionJars = true;
+        command.allowWorkingDirectoryDocuments = true;
+        LinterConfig loaded = new LinterConfig(List.of(), java.util.Map.of("ruleset",
+                java.util.Map.of("rulesetPath", "rules.yml")), false, "json-schema");
+
+        LinterConfig config = command.withFlags(loaded);
+
+        assertEquals(java.util.Map.of("rulesetPath", "rules.yml", "allowFunctionJars", true,
+                "allowWorkingDirectoryDocuments", true), config.validatorConfigs().get("ruleset"));
+    }
+
+    @Test
+    void withFlagsShouldLeaveAConfigFileWithoutARulesetAsItIsForWorkingDirectoryDocuments() {
+        LintCommand command = new LintCommand();
+        command.allowWorkingDirectoryDocuments = true;
+        LinterConfig loaded = new LinterConfig(List.of(), java.util.Map.of(), false, "json-schema");
+
+        assertSame(loaded, command.withFlags(loaded));
+    }
+
+    @Test
+    void lintShouldWarnWhenAConfigFileHasNoRulesetForTheWorkingDirectoryDocumentsFlag()
+            throws Exception {
+        Path config = createFile("polychro.yml", "validators: []\n");
+        Path file = createFile("doc.yml", "name: x\n");
+        java.io.StringWriter err = new java.io.StringWriter();
+        picocli.CommandLine cli = PolychroCli.buildCommandLine();
+        cli.setErr(new java.io.PrintWriter(err));
+
+        cli.execute("lint", "--allow-working-directory-documents", "--config", config.toString(),
+                file.toString());
+
+        assertTrue(err.toString().contains("--allow-working-directory-documents does nothing"),
+                err.toString());
+        assertFalse(err.toString().contains("--allow-function-jars"), err.toString());
+    }
+
+    @Test
     void lintShouldWarnWhenAConfigFileHasNoRulesetForTheFlag() throws Exception {
         Path config = createFile("polychro.yml", "validators: []\n");
         Path file = createFile("doc.yml", "name: x\n");

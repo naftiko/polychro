@@ -162,9 +162,15 @@ public class LintCommand implements Runnable {
                 return null;
             }
             LinterConfig loaded = LinterConfig.load(config);
-            if (allowFunctionJars && !loaded.validatorConfigs().containsKey("ruleset")) {
-                err.println("Warning: --allow-function-jars does nothing: " + config
-                        + " has no ruleset config");
+            if (!loaded.validatorConfigs().containsKey("ruleset")) {
+                if (allowFunctionJars) {
+                    err.println("Warning: --allow-function-jars does nothing: " + config
+                            + " has no ruleset config");
+                }
+                if (allowWorkingDirectoryDocuments) {
+                    err.println("Warning: --allow-working-directory-documents does nothing: "
+                            + config + " has no ruleset config");
+                }
             }
             builder.config(withFlags(loaded));
         } else {
@@ -176,17 +182,25 @@ public class LintCommand implements Runnable {
     }
 
     /**
-     * A config file's settings, with {@code --allow-function-jars} added to its ruleset: a config
-     * file can't allow function jars by itself (see {@link LinterConfig#ALLOW_FUNCTION_JARS}).
+     * A config file's settings, with {@code --allow-function-jars} and
+     * {@code --allow-working-directory-documents} added to its ruleset: a config file can't allow
+     * either by itself (see {@link LinterConfig#ALLOW_FUNCTION_JARS} and
+     * {@link LinterConfig#ALLOW_WORKING_DIRECTORY_DOCUMENTS}).
      */
     LinterConfig withFlags(LinterConfig loaded) {
-        if (!allowFunctionJars || !loaded.validatorConfigs().containsKey("ruleset")) {
+        if (!(allowFunctionJars || allowWorkingDirectoryDocuments)
+                || !loaded.validatorConfigs().containsKey("ruleset")) {
             return loaded;
         }
         java.util.Map<String, java.util.Map<String, Object>> configs =
                 new java.util.LinkedHashMap<>(loaded.validatorConfigs());
         java.util.Map<String, Object> rulesetConfig = new java.util.LinkedHashMap<>(configs.get("ruleset"));
-        rulesetConfig.put(LinterConfig.ALLOW_FUNCTION_JARS, true);
+        if (allowFunctionJars) {
+            rulesetConfig.put(LinterConfig.ALLOW_FUNCTION_JARS, true);
+        }
+        if (allowWorkingDirectoryDocuments) {
+            rulesetConfig.put(LinterConfig.ALLOW_WORKING_DIRECTORY_DOCUMENTS, true);
+        }
         configs.put("ruleset", rulesetConfig);
         return new LinterConfig(loaded.validators(), configs, loaded.failFast(),
                 loaded.defaultSchemaValidator());
@@ -208,7 +222,7 @@ public class LintCommand implements Runnable {
                 rulesetConfig.put(LinterConfig.ALLOW_FUNCTION_JARS, true);
             }
             if (allowWorkingDirectoryDocuments) {
-                rulesetConfig.put("allowWorkingDirectoryDocuments", true);
+                rulesetConfig.put(LinterConfig.ALLOW_WORKING_DIRECTORY_DOCUMENTS, true);
             }
             configMap.put("ruleset", rulesetConfig);
         }
